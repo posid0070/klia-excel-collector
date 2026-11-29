@@ -1030,13 +1030,22 @@ async function collectInsweekRss() {
 */
 const INSWEEK_MODES = {
 
+  /*
+    해외 서버에서는 사이트가 실제로 쓰는 주소 형식일 때만 정상 응답하는 경우가 많아
+    조건을 덧붙이지 않고 사이트 링크와 똑같은 형식으로 만든다.
+    - 1페이지: 메뉴 링크 그대로
+    - 2페이지~: 사이트 pagination 링크 형식 (page, total, 섹션코드, view_type)
+  */
   section: {
-    url: pageNo => `${INSWEEK_URL}&sc_order_by=E&page=${pageNo}&_=${Date.now()}`,
+    url: (pageNo, state) =>
+      pageNo === 1
+        ? INSWEEK_URL
+        : `https://www.insweek.co.kr/news/articleList.html?page=${pageNo}&total=${state.total || ''}&sc_sub_section_code=S2N19&view_type=sm`,
     valid: title => title.includes('신상품')
   },
 
   search: {
-    url: pageNo => `https://www.insweek.co.kr/news/articleList.html?view_type=sm&sc_area=A&sc_word=${encodeURIComponent('출시')}&page=${pageNo}&_=${Date.now()}`,
+    url: pageNo => `https://www.insweek.co.kr/news/articleList.html?view_type=sm&sc_area=A&sc_word=${encodeURIComponent('출시')}&page=${pageNo}`,
     valid: title => title.includes('출시')
   }
 
@@ -1075,6 +1084,7 @@ async function collectInsweekByMode(
   const mode = INSWEEK_MODES[modeName];
   const start = `${TARGET_MONTH}-01`;
   const map = new Map();
+  const state = { total: '' };
 
   for (let pageNo = 1; pageNo <= 25; pageNo++) {
 
@@ -1088,7 +1098,7 @@ async function collectInsweekByMode(
       try {
 
         await page.goto(
-          mode.url(pageNo),
+          mode.url(pageNo, state),
           { waitUntil: 'domcontentloaded', timeout: 45000 }
         );
 
@@ -1099,6 +1109,16 @@ async function collectInsweekByMode(
         if (!mode.valid(title)) {
           console.log(`보험신보(${modeName}) ${pageNo}페이지: 잘못된 페이지 (${title}) → 재시도 ${attempt}/3`);
           continue;
+        }
+
+        /* 사이트 pagination 링크의 total 값 저장 (2페이지~ 주소에 사용) */
+        if (!state.total) {
+          state.total =
+            await page.evaluate(() => {
+              const a = [...document.querySelectorAll('a[href*="total="]')]
+                .find(x => x.href.includes('S2N19'));
+              return a ? new URL(a.href).searchParams.get('total') || '' : '';
+            });
         }
 
         items = await extractCurrentList(page);
