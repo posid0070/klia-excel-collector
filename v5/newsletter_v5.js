@@ -1013,6 +1013,105 @@ async function collectInsweekRss() {
 }
 
 
+/* =========================================================
+   보험신보 신상품 목록 (직접 주소 조립 + 섹션 확인)
+
+   사이트 pagination href가 가끔 섹션코드(S2N19)를 잃어
+   전체 최신기사 목록으로 바뀌는 문제가 있어,
+   page 주소를 직접 만들고 페이지 제목이 '신상품'인지 확인한다.
+   아니면 새 브라우저 세션으로 최대 4회 재시도한다.
+========================================================= */
+
+async function collectInsweekListDirect(
+  browser
+) {
+
+  const start = `${TARGET_MONTH}-01`;
+  const map = new Map();
+
+  for (let pageNo = 1; pageNo <= 15; pageNo++) {
+
+    let items = null;
+
+    for (let attempt = 1; attempt <= 4 && !items; attempt++) {
+
+      const context = await browser.newContext({ locale: 'ko-KR' });
+      const page = await context.newPage();
+
+      try {
+
+        await page.goto(
+          `${INSWEEK_URL}&page=${pageNo}&_=${Date.now()}`,
+          { waitUntil: 'domcontentloaded', timeout: 45000 }
+        );
+
+        await page.waitForTimeout(1200);
+
+        const title = await page.title();
+
+        if (!title.includes('신상품')) {
+          console.log(`보험신보 ${pageNo}페이지: 신상품 섹션이 아님 (${title}) → 재시도 ${attempt}/4`);
+          continue;
+        }
+
+        items = await extractCurrentList(page);
+
+      } catch (e) {
+
+        console.log(`보험신보 ${pageNo}페이지 오류 → 재시도 ${attempt}/4: ${e.message}`);
+
+      } finally {
+
+        await context.close();
+
+      }
+
+    }
+
+    if (!items || !items.length) {
+      throw new Error(`보험신보 신상품 ${pageNo}페이지를 확인하지 못했습니다.`);
+    }
+
+    let earliest = '9999-99-99';
+
+    for (const item of items) {
+
+      const articleDate = parseInsweekDate(item.dateText);
+
+      if (!articleDate) {
+        continue;
+      }
+
+      if (articleDate < earliest) {
+        earliest = articleDate;
+      }
+
+      if (articleDate.startsWith(`${TARGET_MONTH}-`)) {
+
+        const url = item.url.split('#')[0];
+
+        if (!map.has(url)) {
+          map.set(url, { title: item.title, url, articleDate });
+        }
+
+      }
+
+    }
+
+    console.log(`보험신보 신상품 ${pageNo}페이지: ${items.length}건, 가장 이른 날짜 ${earliest}, 누적 ${map.size}건`);
+
+    if (earliest < start) {
+      break;
+    }
+
+  }
+
+  return [...map.values()]
+    .sort((a, b) => a.articleDate.localeCompare(b.articleDate));
+
+}
+
+
 async function collectInsweekList(
   browser
 ) {
@@ -3383,26 +3482,35 @@ async function main() {
     try {
 
       list =
-        await collectInsweekList(
+        await collectInsweekListDirect(
           browser
         );
 
-    } catch (error) {
+    } catch (directError) {
 
-      /*
-        2026-11 보험신보 사이트가 page/섹션 파라미터를 무시하고
-        항상 최신 20건만 돌려주는 현상이 있어
-        목록 수집이 실패하면 RSS(최근 50건)로 대체한다.
-      */
       console.warn(
-        `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
+        `보험신보 직접 수집 실패 → 기존 방식 시도: ${directError.message}`
       );
 
-      list =
-        await collectInsweekRss();
+      try {
+
+        list =
+          await collectInsweekList(
+            browser
+          );
+
+      } catch (error) {
+
+        console.warn(
+          `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
+        );
+
+        list =
+          await collectInsweekRss();
+
+      }
 
     }
-
 
     if (
       list.length === 0
