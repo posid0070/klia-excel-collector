@@ -330,10 +330,8 @@ function seededPick(
 /* =========================================================
    보험신보 작성일 파싱
 
-   예)
-   10-14 09:00
-   →
-   2026-10-14
+   보험신보 목록은 MM-DD HH:MM 형식이라 연도가 없다.
+   TARGET_MONTH를 기준으로 연말/연초만 보정한다.
 ========================================================= */
 
 function parseInsweekDate(text) {
@@ -351,40 +349,68 @@ function parseInsweekDate(text) {
   }
 
 
-  const year =
-    TARGET_MONTH.slice(
-      0,
-      4
-    );
+  const [
+    targetYear,
+    targetMonth
+  ] =
+    TARGET_MONTH
+      .split('-')
+      .map(Number);
+
+
+  const articleMonth =
+    Number(m[1]);
+
+
+  const articleDay =
+    Number(m[2]);
+
+
+  let articleYear =
+    targetYear;
+
+
+  /*
+    예)
+    대상월 2026-12 / 목록 01-02 → 2027-01-02
+    대상월 2026-01 / 목록 12-30 → 2025-12-30
+  */
+
+  if (
+    targetMonth - articleMonth > 6
+  ) {
+
+    articleYear += 1;
+
+  } else if (
+    articleMonth - targetMonth > 6
+  ) {
+
+    articleYear -= 1;
+
+  }
 
 
   return (
-    `${year}-` +
-    `${String(
-      Number(m[1])
-    ).padStart(2, '0')}-` +
-    `${String(
-      Number(m[2])
-    ).padStart(2, '0')}`
+    `${articleYear}-` +
+    `${String(articleMonth).padStart(2, '0')}-` +
+    `${String(articleDay).padStart(2, '0')}`
   );
 
 }
 
 
 /* =========================================================
-   보험신보 목록 URL (사용자가 지정한 주소만 사용)
-   total=2120 고정, page 값만 1~3으로 변경
-========================================================= */
-const INSWEEK_URL =
-  'https://www.insweek.co.kr/news/articleList.html?page=1&total=2120&sc_section_code=&sc_sub_section_code=S2N19&sc_serial_code=&sc_area=&sc_level=&sc_article_type=&sc_view_level=&sc_sdate=&sc_edate=&sc_serial_number=&sc_word=&sc_andor=&sc_word2=&box_idxno=&sc_multi_code=&sc_is_image=&sc_is_movie=&sc_user_name=&sc_order_by=E';
+   보험신보 신상품 섹션 시작 URL
 
-function insweekBaseUrl(pageNo = 1) {
-  if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > 3) {
-    throw new Error(`허용되지 않는 보험신보 페이지: ${pageNo}`);
-  }
-  // URL의 나머지 부분은 원본 문자열 그대로 유지한다.
-  return INSWEEK_URL.replace('page=1&', `page=${pageNo}&`);
-}
+   - page=2, page=3 주소를 코드에서 조립하지 않음
+   - 1페이지에서 사이트가 실제 생성한 pagination href를 읽음
+   - 그 href 그대로 다음 페이지로 이동
+========================================================= */
+
+const INSWEEK_URL =
+  'https://www.insweek.co.kr/news/articleList.html?sc_sub_section_code=S2N19&view_type=sm';
+
 
 /* =========================================================
    현재 보험신보 목록 페이지에서
@@ -397,121 +423,929 @@ function insweekBaseUrl(pageNo = 1) {
 ========================================================= */
 
 async function extractCurrentList(page) {
-  // 반드시 보험신보 기사목록(section-list) 내부의 목록만 추출한다.
-  // 페이지 공통 최신기사/실시간기사 영역은 대상에서 제외한다.
+
+  /*
+    보험신보 본문 기사목록만 추출한다.
+    공통 최신기사 / 실시간기사 영역은 제외한다.
+  */
+
   return await page.evaluate(() => {
-    const list = document.querySelector('article#section-list ul.altlist-text');
+
+    const list =
+      document.querySelector(
+        'article#section-list ul.altlist-text'
+      );
+
+
     if (!list) {
-      throw new Error('보험신보 본문 기사목록(article#section-list ul.altlist-text)을 찾을 수 없습니다.');
+
+      throw new Error(
+        '보험신보 본문 기사목록(article#section-list ul.altlist-text)을 찾을 수 없습니다.'
+      );
+
     }
 
-    return [...list.querySelectorAll(':scope > li.altlist-text-item:not(.blind)')]
+
+    return [
+      ...list.querySelectorAll(
+        ':scope > li.altlist-text-item:not(.blind)'
+      )
+    ]
       .map(li => {
-        const link = li.querySelector('h2.altlist-subject > a[href*="articleView.html"]');
-        const dateElement = [...li.querySelectorAll('.altlist-info-item')]
-          .find(el => /\b\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\b/.test(el.textContent || ''));
-        if (!link || !dateElement) return null;
-        const title = (link.textContent || '').replace(/\s+/g, ' ').trim();
-        const url = link.href || '';
-        const dateText = (dateElement.textContent || '').trim();
-        return title && url ? { title, url, dateText } : null;
+
+        const link =
+          li.querySelector(
+            'h2.altlist-subject > a[href*="articleView.html"]'
+          );
+
+
+        const dateElement =
+          [
+            ...li.querySelectorAll(
+              '.altlist-info-item'
+            )
+          ]
+            .find(
+              el =>
+                /\b\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}\b/
+                  .test(
+                    el.textContent || ''
+                  )
+            );
+
+
+        if (
+          !link ||
+          !dateElement
+        ) {
+
+          return null;
+
+        }
+
+
+        const title =
+          (
+            link.textContent ||
+            ''
+          )
+            .replace(
+              /\s+/g,
+              ' '
+            )
+            .trim();
+
+
+        const url =
+          link.href ||
+          '';
+
+
+        const dateText =
+          (
+            dateElement.textContent ||
+            ''
+          ).trim();
+
+
+        return (
+          title &&
+          url
+        )
+          ? {
+              title,
+              url,
+              dateText
+            }
+          : null;
+
       })
+
       .filter(Boolean);
+
   });
+
 }
 
+
 /* =========================================================
-   보험신보 1~3페이지 수집
-   - 사용자가 지정한 긴 주소만 사용 (page 값만 1, 2, 3 변경)
-   - total=2120 고정
-   - 공통 실시간기사 영역 제외: article#section-list ul.altlist-text
-   - 동일 브라우저 컨텍스트/세션 유지
-   - 중복 목록 검증 및 같은 URL로 재시도
+   현재 화면에서 사이트가 만든 실제 pagination href 읽기
+
+   targetPageNo = 2라면
+   href의 searchParams.get('page')가 정확히 "2"인 링크만 사용한다.
+
+   따라서 page=20을 page=2로 잘못 잡지 않는다.
 ========================================================= */
-async function collectInsweekList(browser) {
-  const start = `${TARGET_MONTH}-01`;
-  const [targetYear, targetMonth] = TARGET_MONTH.split('-').map(Number);
-  const endDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
-  const end = `${TARGET_MONTH}-${String(endDay).padStart(2, '0')}`;
-  const map = new Map();
-  const signatures = new Set();
-  const MAX_PAGES = 3;
-  const MAX_ATTEMPTS = 4;
-  const context = await browser.newContext();
-  const page = await context.newPage();
 
-  try {
-    for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo++) {
-      const url = insweekBaseUrl(pageNo);
-      let articles = null;
+async function getActualPaginationHref(
+  page,
+  targetPageNo
+) {
 
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        console.log(`보험신보 ${pageNo}/${MAX_PAGES}페이지 시도 ${attempt}/${MAX_ATTEMPTS}`);
-        console.log(`요청 URL: ${url}`);
-        try {
-          const response = await page.goto(url, {
-            waitUntil: 'domcontentloaded',
-            timeout: 30000
-          });
-          if (response && !response.ok()) {
-            throw new Error(`HTTP ${response.status()}`);
+  const href =
+    await page.evaluate(
+      targetPageNo => {
+
+        const selectors = [
+
+          'article#section-list a.pagination-link[href*="page="]',
+
+          'article#section-list ul.pagination a[href*="page="]',
+
+          'article#section-list a[href*="page="]'
+
+        ];
+
+
+        const seen =
+          new Set();
+
+
+        const links =
+          [];
+
+
+        for (
+          const selector
+          of selectors
+        ) {
+
+          for (
+            const element
+            of document.querySelectorAll(
+              selector
+            )
+          ) {
+
+            const rawHref =
+              element.getAttribute(
+                'href'
+              ) ||
+              '';
+
+
+            if (
+              !rawHref
+            ) {
+
+              continue;
+
+            }
+
+
+            let absoluteHref =
+              '';
+
+
+            try {
+
+              absoluteHref =
+                new URL(
+                  rawHref,
+                  document.baseURI
+                ).href;
+
+            } catch {
+
+              continue;
+
+            }
+
+
+            if (
+              seen.has(
+                absoluteHref
+              )
+            ) {
+
+              continue;
+
+            }
+
+
+            seen.add(
+              absoluteHref
+            );
+
+
+            let pageNo =
+              0;
+
+
+            try {
+
+              pageNo =
+                Number(
+                  new URL(
+                    absoluteHref
+                  )
+                    .searchParams
+                    .get('page')
+                ) || 0;
+
+            } catch {
+
+              pageNo = 0;
+
+            }
+
+
+            links.push({
+
+              href:
+                absoluteHref,
+
+              pageNo,
+
+              text:
+                (
+                  element.textContent ||
+                  ''
+                )
+                  .replace(
+                    /\s+/g,
+                    ' '
+                  )
+                  .trim()
+
+            });
+
           }
-          await page.locator('article#section-list ul.altlist-text > li.altlist-text-item')
-            .first().waitFor({ state: 'attached', timeout: 12000 });
 
-          const raw = await extractCurrentList(page);
-          const signature = raw.map(x => x.url).join('|');
-          const actualPage = Number(new URL(page.url()).searchParams.get('page'));
-          const visiblePage = await page
-            .locator('article#section-list ul.pagination li.pagination-item.current')
-            .first().textContent().catch(() => '');
-          const visibleNo = Number(String(visiblePage || '').trim());
-          console.log(`응답 URL: ${page.url()}`);
-          console.log(`페이지 표시: ${visibleNo || '확인불가'} / URL: ${actualPage}`);
-          console.log(`본문 기사목록: ${raw.length}건`);
-          console.log(`첫 기사: ${raw[0]?.dateText || '-'} | ${raw[0]?.title || '-'}`);
-
-          if (actualPage !== pageNo || (visibleNo && visibleNo !== pageNo) ||
-              raw.length === 0 || signatures.has(signature)) {
-            console.warn(`페이지 ${pageNo} 본문 목록이 잘못됐거나 중복입니다. 같은 URL 재시도.`);
-            continue;
-          }
-          articles = raw;
-          signatures.add(signature);
-          console.log(`보험신보 ${pageNo}페이지 수집 확정: ${raw.length}건`);
-          for (const item of raw) {
-            console.log(`  ${item.dateText} | ${item.title}`);
-          }
-          break;
-        } catch (err) {
-          console.warn(`보험신보 ${pageNo}페이지 시도 실패: ${err.message}`);
         }
-      }
 
-      if (!articles) {
-        throw new Error(`보험신보 ${pageNo}페이지의 실제 기사목록을 ${MAX_ATTEMPTS}회 시도해도 확인하지 못했습니다.`);
-      }
 
-      for (const item of articles) {
-        if (!item.url || !item.title || !item.dateText) continue;
-        const articleDate = parseInsweekDate(item.dateText);
-        if (!articleDate || articleDate < start || articleDate > end) continue;
-        const title = clean(item.title);
-        const articleUrl = item.url.split('#')[0];
-        if (!map.has(articleUrl)) map.set(articleUrl, { title, url: articleUrl, articleDate });
-      }
-      console.log(`대상월 누적 기사: ${map.size}건`);
+        const target =
+          links.find(
+            item =>
+              item.pageNo ===
+              targetPageNo
+          );
+
+
+        return target
+          ? target.href
+          : '';
+
+      },
+
+      targetPageNo
+    );
+
+
+  return clean(
+    href
+  );
+
+}
+
+
+/* =========================================================
+   실제 href로 이동 후 본문이 바뀌었는지 검증
+
+   1차: page.goto(actualHref, referer=currentUrl)
+   2차 fallback: 같은 actualHref를 window.location.assign()으로 이동
+
+   둘 다 "사이트가 만든 실제 href"를 사용하며,
+   page=2 같은 URL을 코드가 직접 조립하지 않는다.
+========================================================= */
+
+async function goToActualPaginationHref(
+  page,
+  actualHref,
+  expectedPageNo,
+  previousSignature
+) {
+
+  const previousUrl =
+    page.url();
+
+
+  async function validateCurrentPage() {
+
+    await page
+      .locator(
+        'article#section-list ul.altlist-text > li.altlist-text-item'
+      )
+      .first()
+      .waitFor({
+        state:
+          'attached',
+        timeout:
+          12000
+      });
+
+
+    await page.waitForTimeout(
+      500
+    );
+
+
+    const articles =
+      await extractCurrentList(
+        page
+      );
+
+
+    const signature =
+      articles
+        .map(
+          item =>
+            item.url
+        )
+        .join('|');
+
+
+    const currentPageNo =
+      Number(
+        new URL(
+          page.url()
+        )
+          .searchParams
+          .get('page')
+      ) || 0;
+
+
+    console.log(
+      `실제 href 이동 후 URL: ${page.url()}`
+    );
+
+
+    console.log(
+      `URL page 값: ${currentPageNo || '확인불가'}`
+    );
+
+
+    console.log(
+      `본문 기사목록: ${articles.length}건`
+    );
+
+
+    console.log(
+      `첫 기사: ${articles[0]?.dateText || '-'} | ${articles[0]?.title || '-'}`
+    );
+
+
+    if (
+      articles.length === 0
+    ) {
+
+      return {
+        ok:
+          false,
+        articles,
+        signature
+      };
+
     }
-  } finally {
-    await context.close();
+
+
+    if (
+      signature ===
+      previousSignature
+    ) {
+
+      return {
+        ok:
+          false,
+        articles,
+        signature
+      };
+
+    }
+
+
+    /*
+      사이트가 URL의 page 값을 유지하지 않는 경우도 있을 수 있으므로
+      핵심 검증은 "본문 목록이 실제로 달라졌는가"로 한다.
+
+      다만 URL page 값이 존재하면서 엉뚱한 값이면 실패 처리한다.
+    */
+
+    if (
+      currentPageNo &&
+      currentPageNo !==
+        expectedPageNo
+    ) {
+
+      return {
+        ok:
+          false,
+        articles,
+        signature
+      };
+
+    }
+
+
+    return {
+      ok:
+        true,
+      articles,
+      signature
+    };
+
   }
 
-  const results = [...map.values()].sort((a, b) =>
-    a.articleDate.localeCompare(b.articleDate)
+
+  console.log(
+    `사이트 실제 href 사용: ${actualHref}`
   );
-  console.log(`보험신보 ${TARGET_MONTH} 대상월 기사: ${results.length}건`);
-  for (const article of results) console.log(`${article.articleDate} | ${article.title}`);
+
+
+  /*
+    1차: 실제 href를 page.goto
+    referer도 현재 페이지로 지정해서 일반적인 페이지 이동과 최대한 비슷하게 한다.
+  */
+
+  try {
+
+    const response =
+      await page.goto(
+        actualHref,
+        {
+          waitUntil:
+            'domcontentloaded',
+          timeout:
+            30000,
+          referer:
+            previousUrl
+        }
+      );
+
+
+    if (
+      response &&
+      !response.ok()
+    ) {
+
+      throw new Error(
+        `HTTP ${response.status()}`
+      );
+
+    }
+
+
+    const checked =
+      await validateCurrentPage();
+
+
+    if (
+      checked.ok
+    ) {
+
+      return checked.articles;
+
+    }
+
+
+    console.warn(
+      `page.goto(actualHref) 후 ${expectedPageNo}페이지 본문으로 변경되지 않았습니다. 브라우저 location 이동으로 1회 재시도합니다.`
+    );
+
+  } catch (err) {
+
+    console.warn(
+      `page.goto(actualHref) 실패: ${err.message}`
+    );
+
+  }
+
+
+  /*
+    2차 fallback:
+    링크 클릭은 하지 않고, 읽어둔 실제 href를 브라우저 location에 그대로 넣는다.
+  */
+
+  await page.evaluate(
+    href => {
+
+      window.location.assign(
+        href
+      );
+
+    },
+    actualHref
+  );
+
+
+  await page.waitForLoadState(
+    'domcontentloaded',
+    {
+      timeout:
+        30000
+    }
+  )
+    .catch(
+      () => null
+    );
+
+
+  const checked =
+    await validateCurrentPage();
+
+
+  if (
+    !checked.ok
+  ) {
+
+    throw new Error(
+      `보험신보 ${expectedPageNo}페이지 실제 href로 이동했지만 본문 목록이 이전 페이지와 동일합니다.`
+    );
+
+  }
+
+
+  return checked.articles;
+
+}
+
+
+/* =========================================================
+   보험신보 대상월 기사 수집
+
+   1. 신상품 섹션 1페이지 접속
+   2. 현재 화면에서 "다음 페이지 번호"의 실제 href 추출
+   3. 그 href 그대로 이동
+   4. 대상월보다 오래된 기사까지 확인되면 자동 종료
+
+   과거처럼 1~3페이지로 제한하지 않는다.
+   월말에 직전월을 재실행해도 대상월 기사까지 내려간다.
+========================================================= */
+
+async function collectInsweekList(
+  browser
+) {
+
+  const start =
+    `${TARGET_MONTH}-01`;
+
+
+  const [
+    targetYear,
+    targetMonth
+  ] =
+    TARGET_MONTH
+      .split('-')
+      .map(Number);
+
+
+  const endDay =
+    new Date(
+      Date.UTC(
+        targetYear,
+        targetMonth,
+        0
+      )
+    )
+      .getUTCDate();
+
+
+  const end =
+    `${TARGET_MONTH}-${String(endDay).padStart(2, '0')}`;
+
+
+  const map =
+    new Map();
+
+
+  const signatures =
+    new Set();
+
+
+  /*
+    안전장치용 최대 페이지.
+    실제로는 목표월보다 오래된 날짜가 나오면 그 전에 종료한다.
+  */
+
+  const MAX_PAGES =
+    50;
+
+
+  const context =
+    await browser.newContext();
+
+
+  const page =
+    await context.newPage();
+
+
+  try {
+
+    console.log(
+      `보험신보 신상품 섹션 시작: ${INSWEEK_URL}`
+    );
+
+
+    const firstResponse =
+      await page.goto(
+        INSWEEK_URL,
+        {
+          waitUntil:
+            'domcontentloaded',
+          timeout:
+            30000
+        }
+      );
+
+
+    if (
+      firstResponse &&
+      !firstResponse.ok()
+    ) {
+
+      throw new Error(
+        `보험신보 첫 페이지 HTTP ${firstResponse.status()}`
+      );
+
+    }
+
+
+    await page
+      .locator(
+        'article#section-list ul.altlist-text > li.altlist-text-item'
+      )
+      .first()
+      .waitFor({
+        state:
+          'attached',
+        timeout:
+          12000
+      });
+
+
+    let articles =
+      await extractCurrentList(
+        page
+      );
+
+
+    for (
+      let pageNo = 1;
+      pageNo <= MAX_PAGES;
+      pageNo++
+    ) {
+
+      if (
+        !articles.length
+      ) {
+
+        throw new Error(
+          `보험신보 ${pageNo}페이지 기사목록이 비어 있습니다.`
+        );
+
+      }
+
+
+      const signature =
+        articles
+          .map(
+            item =>
+              item.url
+          )
+          .join('|');
+
+
+      if (
+        signatures.has(
+          signature
+        )
+      ) {
+
+        throw new Error(
+          `보험신보 ${pageNo}페이지 본문이 이전 페이지와 중복되었습니다.`
+        );
+
+      }
+
+
+      signatures.add(
+        signature
+      );
+
+
+      console.log(
+        `보험신보 ${pageNo}페이지 수집 확정: ${articles.length}건`
+      );
+
+
+      console.log(
+        `현재 URL: ${page.url()}`
+      );
+
+
+      console.log(
+        `첫 기사: ${articles[0]?.dateText || '-'} | ${articles[0]?.title || '-'}`
+      );
+
+
+      const pageDates =
+        [];
+
+
+      for (
+        const item
+        of articles
+      ) {
+
+        if (
+          !item.url ||
+          !item.title ||
+          !item.dateText
+        ) {
+
+          continue;
+
+        }
+
+
+        const articleDate =
+          parseInsweekDate(
+            item.dateText
+          );
+
+
+        if (
+          !articleDate
+        ) {
+
+          continue;
+
+        }
+
+
+        pageDates.push(
+          articleDate
+        );
+
+
+        console.log(
+          `  ${articleDate} | ${item.title}`
+        );
+
+
+        if (
+          articleDate >= start &&
+          articleDate <= end
+        ) {
+
+          const title =
+            clean(
+              item.title
+            );
+
+
+          const articleUrl =
+            item.url
+              .split('#')[0];
+
+
+          if (
+            !map.has(
+              articleUrl
+            )
+          ) {
+
+            map.set(
+              articleUrl,
+              {
+                title,
+                url:
+                  articleUrl,
+                articleDate
+              }
+            );
+
+          }
+
+        }
+
+      }
+
+
+      console.log(
+        `대상월 누적 기사: ${map.size}건`
+      );
+
+
+      const oldestDate =
+        pageDates.length
+          ? pageDates
+              .slice()
+              .sort()[0]
+          : '';
+
+
+      /*
+        목록이 최신 → 과거 순서라고 보고,
+        대상월 시작일 이전 날짜까지 내려오면 탐색 종료.
+      */
+
+      if (
+        oldestDate &&
+        oldestDate < start
+      ) {
+
+        console.log(
+          `대상월 시작일(${start})보다 오래된 기사(${oldestDate})까지 확인되어 탐색 종료`
+        );
+
+
+        break;
+
+      }
+
+
+      if (
+        pageNo === MAX_PAGES
+      ) {
+
+        console.warn(
+          `보험신보 ${MAX_PAGES}페이지까지 확인했지만 대상월 시작일 이전 기사까지 도달하지 못했습니다.`
+        );
+
+
+        break;
+
+      }
+
+
+      const nextPageNo =
+        pageNo + 1;
+
+
+      const actualHref =
+        await getActualPaginationHref(
+          page,
+          nextPageNo
+        );
+
+
+      if (
+        !actualHref
+      ) {
+
+        throw new Error(
+          `보험신보 현재 페이지에서 ${nextPageNo}페이지의 실제 pagination href를 찾지 못했습니다.`
+        );
+
+      }
+
+
+      console.log(
+        `보험신보 ${nextPageNo}페이지 실제 href 발견: ${actualHref}`
+      );
+
+
+      articles =
+        await goToActualPaginationHref(
+          page,
+          actualHref,
+          nextPageNo,
+          signature
+        );
+
+    }
+
+  } finally {
+
+    await context.close();
+
+  }
+
+
+  const results =
+    [
+      ...map.values()
+    ]
+      .sort(
+        (a, b) =>
+          a.articleDate
+            .localeCompare(
+              b.articleDate
+            )
+      );
+
+
+  console.log(
+    `보험신보 ${TARGET_MONTH} 대상월 기사: ${results.length}건`
+  );
+
+
+  for (
+    const article
+    of results
+  ) {
+
+    console.log(
+      `${article.articleDate} | ${article.title}`
+    );
+
+  }
+
+
   return results;
+
 }
 
 
