@@ -701,25 +701,226 @@ async function extractCurrentList(
   return await page.evaluate(
     () => {
 
-      const section =
-        document.querySelector(
-          'article#section-list'
-        );
+      /*
+        동일 페이지 안에 article#section-list가 여러 개 있을 수 있으므로
+        첫 번째 section-list를 사용하지 않는다.
+
+        반드시 내부 pagination에
+        sc_sub_section_code=S2N19
+        가 포함된 section-list만 신상품 목록으로 인정한다.
+      */
+
+      const sections =
+        [
+          ...document.querySelectorAll(
+            'article#section-list'
+          )
+        ];
+
+
+      let targetSection =
+        null;
+
+
+      for (
+        const section
+        of sections
+      ) {
+
+        const paginationLinks =
+          [
+            ...section.querySelectorAll(
+              'ul.pagination a.pagination-link[href*="articleList.html"]'
+            )
+          ];
+
+
+        const isNewProductSection =
+          paginationLinks.some(
+            a => {
+
+              try {
+
+                const url =
+                  new URL(
+                    a.getAttribute('href') || '',
+                    document.baseURI
+                  );
+
+
+                return (
+                  url.searchParams.get(
+                    'sc_sub_section_code'
+                  ) ===
+                    'S2N19'
+                );
+
+              } catch {
+
+                return false;
+
+              }
+
+            }
+          );
+
+
+        if (
+          isNewProductSection
+        ) {
+
+          targetSection =
+            section;
+
+
+          break;
+
+        }
+
+      }
+
+
+      /*
+        일부 페이지에서는 pagination이 section 바깥에 렌더링될 수 있으므로
+        fallback으로 "신상품 pagination과 가장 가까운 section-list"를 찾는다.
+      */
+
+      if (
+        !targetSection
+      ) {
+
+        const allPaginations =
+          [
+            ...document.querySelectorAll(
+              'ul.pagination'
+            )
+          ];
+
+
+        for (
+          const pagination
+          of allPaginations
+        ) {
+
+          const hasNewProductLink =
+            [
+              ...pagination.querySelectorAll(
+                'a.pagination-link[href*="articleList.html"]'
+              )
+            ]
+              .some(
+                a => {
+
+                  try {
+
+                    const url =
+                      new URL(
+                        a.getAttribute('href') || '',
+                        document.baseURI
+                      );
+
+
+                    return (
+                      url.searchParams.get(
+                        'sc_sub_section_code'
+                      ) ===
+                        'S2N19'
+                    );
+
+                  } catch {
+
+                    return false;
+
+                  }
+
+                }
+              );
+
+
+          if (
+            !hasNewProductLink
+          ) {
+
+            continue;
+
+          }
+
+
+          const previousArticle =
+            pagination.closest(
+              'article#section-list'
+            );
+
+
+          if (
+            previousArticle
+          ) {
+
+            targetSection =
+              previousArticle;
+
+
+            break;
+
+          }
+
+
+          let sibling =
+            pagination.previousElementSibling;
+
+
+          while (
+            sibling
+          ) {
+
+            if (
+              sibling.matches &&
+              sibling.matches(
+                'article#section-list'
+              )
+            ) {
+
+              targetSection =
+                sibling;
+
+
+              break;
+
+            }
+
+
+            sibling =
+              sibling.previousElementSibling;
+
+          }
+
+
+          if (
+            targetSection
+          ) {
+
+            break;
+
+          }
+
+        }
+
+      }
 
 
       if (
-        !section
+        !targetSection
       ) {
 
         throw new Error(
-          '보험신보 신상품 본문 article#section-list를 찾지 못했습니다.'
+          `보험신보 신상품(S2N19) section-list를 찾지 못했습니다. section-list 개수=${sections.length}`
         );
 
       }
 
 
       const list =
-        section.querySelector(
+        targetSection.querySelector(
           'ul.altlist-text'
         );
 
@@ -729,7 +930,7 @@ async function extractCurrentList(
       ) {
 
         throw new Error(
-          '보험신보 신상품 본문 ul.altlist-text를 찾지 못했습니다.'
+          '보험신보 신상품 section 안에서 ul.altlist-text를 찾지 못했습니다.'
         );
 
       }
@@ -941,17 +1142,91 @@ async function collectInsweekList(
       }
 
 
-      await page
-        .locator(
-          'article#section-list ul.altlist-text > li.altlist-text-item'
-        )
-        .first()
-        .waitFor({
-          state:
-            'attached',
+      /*
+        첫 번째 section-list를 기다리지 않고,
+        S2N19 pagination이 붙어있는 실제 신상품 section이 나타날 때까지 기다린다.
+      */
+
+      await page.waitForFunction(
+        () => {
+
+          const sections =
+            [
+              ...document.querySelectorAll(
+                'article#section-list'
+              )
+            ];
+
+
+          return sections.some(
+            section => {
+
+              const hasArticle =
+                Boolean(
+                  section.querySelector(
+                    'ul.altlist-text > li.altlist-text-item:not(.blind)'
+                  )
+                );
+
+
+              const hasNewProductPagination =
+                [
+                  ...section.querySelectorAll(
+                    'ul.pagination a.pagination-link[href*="articleList.html"]'
+                  )
+                ]
+                  .some(
+                    a => {
+
+                      try {
+
+                        const url =
+                          new URL(
+                            a.getAttribute('href') || '',
+                            document.baseURI
+                          );
+
+
+                        return (
+                          url.searchParams.get(
+                            'sc_sub_section_code'
+                          ) ===
+                            'S2N19'
+                        );
+
+                      } catch {
+
+                        return false;
+
+                      }
+
+                    }
+                  );
+
+
+              return (
+                hasArticle &&
+                hasNewProductPagination
+              );
+
+            }
+          );
+
+        },
+        {
           timeout:
             12000
-        });
+        }
+      )
+        .catch(
+          () => {
+
+            console.warn(
+              'S2N19 section 대기시간 초과 - 현재 DOM에서 직접 추출을 시도합니다.'
+            );
+
+          }
+        );
 
 
       await page.waitForTimeout(
