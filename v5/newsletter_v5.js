@@ -1022,18 +1022,65 @@ async function collectInsweekRss() {
    아니면 새 브라우저 세션으로 최대 4회 재시도한다.
 ========================================================= */
 
+/*
+  수집 모드
+  - section: 신상품 섹션 목록 (기본)
+  - search : 해외 서버(GitHub)에서 섹션 목록이 '전체' 목록으로 바뀌어 오는 경우가 있어,
+             이때는 사이트 검색('출시')으로 대신 수집한다. 검색 페이지는 정상 응답함.
+*/
+const INSWEEK_MODES = {
+
+  section: {
+    url: pageNo => `${INSWEEK_URL}&sc_order_by=E&page=${pageNo}&_=${Date.now()}`,
+    valid: title => title.includes('신상품')
+  },
+
+  search: {
+    url: pageNo => `https://www.insweek.co.kr/news/articleList.html?view_type=sm&sc_area=A&sc_word=${encodeURIComponent('출시')}&page=${pageNo}&_=${Date.now()}`,
+    valid: title => title.includes('출시')
+  }
+
+};
+
+
 async function collectInsweekListDirect(
   browser
 ) {
 
+  /* 테스트용: INSWEEK_FORCE_SEARCH=1 이면 검색 방식만 사용 */
+  if (process.env.INSWEEK_FORCE_SEARCH === '1') {
+    return await collectInsweekByMode(browser, 'search');
+  }
+
+  try {
+
+    return await collectInsweekByMode(browser, 'section');
+
+  } catch (e) {
+
+    console.log(`보험신보 신상품 섹션 수집 실패 → 검색('출시') 방식으로 수집: ${e.message}`);
+
+    return await collectInsweekByMode(browser, 'search');
+
+  }
+
+}
+
+
+async function collectInsweekByMode(
+  browser,
+  modeName
+) {
+
+  const mode = INSWEEK_MODES[modeName];
   const start = `${TARGET_MONTH}-01`;
   const map = new Map();
 
-  for (let pageNo = 1; pageNo <= 15; pageNo++) {
+  for (let pageNo = 1; pageNo <= 25; pageNo++) {
 
     let items = null;
 
-    for (let attempt = 1; attempt <= 4 && !items; attempt++) {
+    for (let attempt = 1; attempt <= 3 && !items; attempt++) {
 
       const context = await browser.newContext({ locale: 'ko-KR' });
       const page = await context.newPage();
@@ -1041,7 +1088,7 @@ async function collectInsweekListDirect(
       try {
 
         await page.goto(
-          `${INSWEEK_URL}&page=${pageNo}&_=${Date.now()}`,
+          mode.url(pageNo),
           { waitUntil: 'domcontentloaded', timeout: 45000 }
         );
 
@@ -1049,8 +1096,8 @@ async function collectInsweekListDirect(
 
         const title = await page.title();
 
-        if (!title.includes('신상품')) {
-          console.log(`보험신보 ${pageNo}페이지: 신상품 섹션이 아님 (${title}) → 재시도 ${attempt}/4`);
+        if (!mode.valid(title)) {
+          console.log(`보험신보(${modeName}) ${pageNo}페이지: 잘못된 페이지 (${title}) → 재시도 ${attempt}/3`);
           continue;
         }
 
@@ -1058,7 +1105,7 @@ async function collectInsweekListDirect(
 
       } catch (e) {
 
-        console.log(`보험신보 ${pageNo}페이지 오류 → 재시도 ${attempt}/4: ${e.message}`);
+        console.log(`보험신보(${modeName}) ${pageNo}페이지 오류 → 재시도 ${attempt}/3: ${e.message}`);
 
       } finally {
 
@@ -1069,7 +1116,7 @@ async function collectInsweekListDirect(
     }
 
     if (!items || !items.length) {
-      throw new Error(`보험신보 신상품 ${pageNo}페이지를 확인하지 못했습니다.`);
+      throw new Error(`보험신보(${modeName}) ${pageNo}페이지를 확인하지 못했습니다.`);
     }
 
     let earliest = '9999-99-99';
@@ -1086,6 +1133,14 @@ async function collectInsweekListDirect(
         earliest = articleDate;
       }
 
+      /* 검색 방식은 본문에만 '출시'가 있는 기사도 섞이므로 제목 기준으로 거름 */
+      if (
+        modeName === 'search' &&
+        !/출시|개정|선보/.test(item.title)
+      ) {
+        continue;
+      }
+
       if (articleDate.startsWith(`${TARGET_MONTH}-`)) {
 
         const url = item.url.split('#')[0];
@@ -1098,7 +1153,7 @@ async function collectInsweekListDirect(
 
     }
 
-    console.log(`보험신보 신상품 ${pageNo}페이지: ${items.length}건, 가장 이른 날짜 ${earliest}, 누적 ${map.size}건`);
+    console.log(`보험신보(${modeName}) ${pageNo}페이지: ${items.length}건, 가장 이른 날짜 ${earliest}, 누적 ${map.size}건`);
 
     if (earliest < start) {
       break;
@@ -2538,17 +2593,24 @@ function buildCategoryCountRows(
 const LOGO_URL =
   'https://raw.githubusercontent.com/posid0070/klia-excel-collector/main/v5/assets/logo.png';
 
+/*
+  컬러 팔레트: #F47321(오렌지) · #8EA8C3(슬레이트 블루) · #B4D7CD(민트) · #FFEEB3(옐로)
+  (키 이름은 기존 코드 호환용)
+*/
 const C = {
-  red: '#E22A26',
-  redDark: '#B71F1C',
-  orange: '#F5821F',
-  gold: '#FAA619',
-  ink: '#231F20',
-  gray: '#6D6F71',
-  line: '#ECE6E1',
-  bg: '#F4F1EE',
-  tintRed: '#FDEDEC',
-  tintOrange: '#FEF4E8'
+  red: '#F47321',        // 메인 포인트 (오렌지)
+  redDark: '#C25A17',    // 포인트 텍스트 (진한 오렌지)
+  orange: '#5A7390',     // 보조 텍스트/라벨 (진한 슬레이트)
+  gold: '#8EA8C3',       // 보조 포인트 (슬레이트 블루)
+  mint: '#B4D7CD',
+  yellow: '#FFEEB3',
+  ink: '#26303B',
+  gray: '#6B7580',
+  line: '#E2E8EC',
+  bg: '#F4F6F7',
+  tintRed: '#FFEEB3',    // 상품유형 태그 배경 (옐로)
+  tintSlate: '#EEF3F8',  // 상품명 블록 배경
+  tintMint: '#EAF4F1'
 };
 
 const NEW_TAG =
@@ -2570,9 +2632,10 @@ function sectionTitle(label, title, desc) {
     <p style="margin:0;font-size:10px;font-weight:800;letter-spacing:1.5px;color:${C.orange};">${label}</p>
     <p style="margin:3px 0 0 0;font-size:17px;font-weight:800;color:${C.ink};">${escapeHtml(title)}</p>
     <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="margin:7px 0 6px 0;"><tr>
-      <td style="width:26px;height:3px;background:${C.red};font-size:0;line-height:0;">&nbsp;</td>
-      <td style="width:14px;height:3px;background:${C.orange};font-size:0;line-height:0;">&nbsp;</td>
-      <td style="width:8px;height:3px;background:${C.gold};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:24px;height:3px;background:${C.red};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:12px;height:3px;background:${C.gold};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:8px;height:3px;background:${C.mint};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:6px;height:3px;background:${C.yellow};font-size:0;line-height:0;">&nbsp;</td>
     </tr></table>
     ${desc ? `<p style="margin:0 0 10px 0;font-size:11px;color:#9A9A9A;line-height:1.6;">${desc}</p>` : ''}`;
 
@@ -2613,31 +2676,50 @@ function cardBox(inner, accent = C.red) {
 function compactProductCard(item) {
 
   const variants = clean(item.상품형태 || '')
-    .split('|').map(clean).filter(Boolean).slice(0, 3);
+    .split('|').map(clean).filter(Boolean);
 
   const saving = ['연금', '저축', '교육'].includes(clean(item.카테고리));
 
-  const benefit = !saving && clean(item.급부명칭)
-    ? `<p style="margin:8px 0 0 0;font-size:11.5px;line-height:1.6;color:#444444;">
-         <b style="color:${C.redDark};">주계약</b> ${escapeHtml(cut(item.급부명칭, 30))}${clean(item.지급금액) ? ` · ${escapeHtml(cut(item.지급금액, 40))}` : ''}
-         ${clean(item.지급사유) ? `<br><span style="color:#8A8A8A;">${escapeHtml(cut(item.지급사유, 70))}</span>` : ''}
-       </p>`
+  /* 주계약: 급부명칭·지급사유·지급금액 전문 표시 */
+  const benefitRow = (label, value) => clean(value)
+    ? `<tr>
+         <td style="width:52px;padding:4px 6px 4px 0;vertical-align:top;font-size:10.5px;font-weight:800;color:${C.orange};white-space:nowrap;">${label}</td>
+         <td style="padding:4px 0;vertical-align:top;font-size:11.5px;line-height:1.6;color:#3A424C;">${escapeHtml(value)}</td>
+       </tr>`
+    : '';
+
+  const benefit = !saving && (clean(item.급부명칭) || clean(item.지급사유) || clean(item.지급금액))
+    ? `<p style="margin:11px 0 3px 0;font-size:11px;font-weight:800;color:${C.redDark};">주계약</p>
+       <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="border-top:1px solid ${C.line};">
+         ${benefitRow('급부명칭', item.급부명칭)}
+         ${benefitRow('지급사유', item.지급사유)}
+         ${benefitRow('지급금액', item.지급금액)}
+       </table>`
     : '';
 
   const riders = (item.주요특약 || []).slice(0, 3);
 
   const riderHtml = riders.length
-    ? `<p style="margin:7px 0 0 0;font-size:11.5px;line-height:1.7;color:#444444;">
-         <b style="color:${C.redDark};">주요 특약</b><br>
-         ${riders.map(r => `${r.신규 ? NEW_TAG : '· '}${escapeHtml(cut(r.특약명, 36))}`).join('<br>')}
+    ? `<p style="margin:10px 0 3px 0;font-size:11px;font-weight:800;color:${C.redDark};">주요 특약</p>
+       <p style="margin:0;padding-top:4px;border-top:1px solid ${C.line};font-size:11.5px;line-height:1.75;color:#3A424C;">
+         ${riders.map(r => `${r.신규 ? NEW_TAG : '· '}${escapeHtml(r.특약명)}`).join('<br>')}
        </p>`
     : '';
+
+  /* 상품명 + 상품형태(해약환급금 미지급형 등)는 별도 블록 */
+  const nameBlock = `
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"
+      style="margin-top:8px;background:${C.tintSlate};border-left:3px solid ${C.gold};border-radius:4px;">
+      <tr><td style="padding:9px 11px;">
+        <p style="margin:0;font-size:13.5px;font-weight:800;line-height:1.45;color:${C.ink};">${escapeHtml(item.정리상품명 || item.상품명 || '')}</p>
+        ${variants.length ? `<p style="margin:6px 0 0 0;line-height:1.9;">${variants.map(v => `<span style="display:inline-block;font-size:10.5px;color:${C.orange};background:#ffffff;border:1px solid #D5DEE8;border-radius:999px;padding:1px 7px;margin:0 3px 0 0;">${escapeHtml(v)}</span>`).join('')}</p>` : ''}
+      </td></tr>
+    </table>`;
 
   return cardBox(`
     <span style="display:inline-block;font-size:10px;font-weight:800;color:${C.redDark};background:${C.tintRed};border-radius:999px;padding:2px 8px;">${escapeHtml(item.카테고리)}</span>
     <span style="font-size:11px;font-weight:700;color:${C.gray};margin-left:4px;">${escapeHtml(item.보험회사명 || '')}</span>
-    <p style="margin:7px 0 0 0;font-size:13.5px;font-weight:800;line-height:1.45;color:${C.ink};">${escapeHtml(item.정리상품명 || item.상품명 || '')}</p>
-    ${variants.length ? `<p style="margin:4px 0 0 0;font-size:10.5px;color:#A0806E;">${variants.map(escapeHtml).join(' · ')}</p>` : ''}
+    ${nameBlock}
     ${benefit}
     ${riderHtml}
   `);
@@ -2730,16 +2812,17 @@ function buildHtml(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
-body, table, td, p, div, span, a { font-family: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", Arial, sans-serif !important; }
+body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Variable", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", sans-serif !important; }
 @media only screen and (max-width: 640px) {
   .col, .kpi { display:block !important; width:100% !important; padding:6px 0 !important; }
   .wrap { padding:16px 14px !important; }
 }
 </style>
 </head>
-<body style="margin:0;padding:0;background:${C.bg};">
+<body style="margin:0;padding:0;background:${C.bg};font-family:Pretendard,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;">
 
 <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background:${C.bg};">
 <tr><td align="center" style="padding:24px 10px;">
@@ -2759,15 +2842,16 @@ body, table, td, p, div, span, a { font-family: Pretendard, "Apple SD Gothic Neo
 
 <!-- HERO -->
 <tr><td style="background:${C.ink};padding:26px 24px 22px 24px;">
-  <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.gold};">MONTHLY REPORT</p>
+  <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.yellow};">MONTHLY REPORT</p>
   <p style="margin:8px 0 0 0;font-size:25px;font-weight:800;line-height:1.35;color:#ffffff;">${monthNumber}월 민영 생명보험사 신상품 동향</p>
-  <p style="margin:6px 0 0 0;font-size:12.5px;color:#CFC8C3;">생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프</p>
+  <p style="margin:6px 0 0 0;font-size:12.5px;color:#C9D3DD;">생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프</p>
 </td></tr>
 <tr><td style="font-size:0;line-height:0;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
-    <td width="50%" style="height:5px;background:${C.red};"></td>
-    <td width="30%" style="height:5px;background:${C.orange};"></td>
-    <td width="20%" style="height:5px;background:${C.gold};"></td>
+    <td width="40%" style="height:5px;background:${C.red};"></td>
+    <td width="25%" style="height:5px;background:${C.gold};"></td>
+    <td width="20%" style="height:5px;background:${C.mint};"></td>
+    <td width="15%" style="height:5px;background:${C.yellow};"></td>
   </tr></table>
 </td></tr>
 
@@ -2807,8 +2891,8 @@ body, table, td, p, div, span, a { font-family: Pretendard, "Apple SD Gothic Neo
 <!-- FOOTER -->
 <tr><td style="background:${C.ink};padding:16px 24px;border-radius:0 0 10px 10px;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
-    <td style="font-size:11px;color:#BDB6B1;line-height:1.6;">우체국금융개발원 · 민영보험사 상품동향 조사자료</td>
-    <td style="text-align:right;font-size:10px;letter-spacing:1px;color:${C.gold};font-weight:700;">POSID</td>
+    <td style="font-size:11px;color:#C9D3DD;line-height:1.6;">우체국금융개발원 · 민영보험사 상품동향 조사자료</td>
+    <td style="text-align:right;font-size:10px;letter-spacing:1px;color:${C.yellow};font-weight:700;">POSID</td>
   </tr></table>
 </td></tr>
 
