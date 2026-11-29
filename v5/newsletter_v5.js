@@ -428,7 +428,7 @@ async function extractCurrentList(page) {
 
     const list =
       document.querySelector(
-        'article#section-list ul.altlist-text'
+        'article#section-list ul.altlist-text, article#section-list ul.altlist-webzine'
       );
 
 
@@ -443,7 +443,7 @@ async function extractCurrentList(page) {
 
     return [
       ...list.querySelectorAll(
-        ':scope > li.altlist-text-item:not(.blind)'
+        ':scope > li.altlist-text-item:not(.blind), :scope > li.altlist-webzine-item:not(.blind)'
       )
     ]
       .map(li => {
@@ -720,7 +720,7 @@ async function goToActualPaginationHref(
 
     await page
       .locator(
-        'article#section-list ul.altlist-text > li.altlist-text-item'
+        'article#section-list ul.altlist-text > li.altlist-text-item, article#section-list ul.altlist-webzine > li.altlist-webzine-item'
       )
       .first()
       .waitFor({
@@ -1103,7 +1103,7 @@ async function collectInsweekList(
 
     await page
       .locator(
-        'article#section-list ul.altlist-text > li.altlist-text-item'
+        'article#section-list ul.altlist-text > li.altlist-text-item, article#section-list ul.altlist-webzine > li.altlist-webzine-item'
       )
       .first()
       .waitFor({
