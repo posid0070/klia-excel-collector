@@ -2613,6 +2613,10 @@ function buildCategoryCountRows(
 const LOGO_URL =
   'https://raw.githubusercontent.com/posid0070/klia-excel-collector/main/v5/assets/logo.png';
 
+/* 상단 제목 이미지 (월별 01~12) */
+const TITLE_IMG_URL = month =>
+  `https://raw.githubusercontent.com/posid0070/klia-excel-collector/main/v5/assets/title_${String(month).padStart(2, '0')}.png`;
+
 /*
   컬러 팔레트: #F47321(오렌지) · #8EA8C3(슬레이트 블루) · #B4D7CD(민트) · #FFEEB3(옐로)
   (키 이름은 기존 코드 호환용)
@@ -2861,10 +2865,10 @@ body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Varia
 </td></tr>
 
 <!-- HERO -->
-<tr><td style="background:${C.ink};padding:26px 24px 22px 24px;">
-  <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.yellow};">MONTHLY REPORT</p>
-  <p style="margin:8px 0 0 0;font-size:25px;font-weight:800;line-height:1.35;color:#ffffff;">${monthNumber}월 민영 생명보험사 신상품 동향</p>
-  <p style="margin:6px 0 0 0;font-size:12.5px;color:#C9D3DD;">생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프</p>
+<tr><td style="background:${C.ink};padding:0;">
+  <!-- 제목은 HSHwalgongGulim 글꼴 이미지 (v5/make_title_images.js로 생성) -->
+  <img src="${TITLE_IMG_URL(month)}" alt="MONTHLY REPORT · ${monthNumber}월 민영 생명보험사 신상품 동향 · 생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프"
+    width="760" style="display:block;width:100%;max-width:760px;height:auto;border:0;color:#ffffff;font-size:20px;font-weight:800;">
 </td></tr>
 <tr><td style="font-size:0;line-height:0;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
