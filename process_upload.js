@@ -354,13 +354,28 @@ function parseSourceInfo(
   let productType = '';
 
 
+  /*
+   * 보험구분 접두어(KLIA_저축성_)와 확장자를 떼고 비교한다.
+   * 그렇지 않으면 'KLIA_저축성_교육.xls'가
+   * '저축성'의 '저축'에 먼저 걸려 '저축'으로 오분류된다.
+   *
+   * scraper.js는 '/'를 '_'로 바꿔 저장하므로
+   * '간병_치매보험'을 '간병/치매보험'으로 되돌린다.
+   */
+  const categoryPart =
+    fileName
+      .replace(/^KLIA_(보장성|저축성)_/i, '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/^간병[_·]?치매/, '간병/치매');
+
+
   for (
     const candidate
     of PRODUCT_TYPES
   ) {
 
     if (
-      fileName.includes(
+      categoryPart.includes(
         candidate
       )
     ) {

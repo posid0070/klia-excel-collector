@@ -568,8 +568,20 @@ function productBenefitKey(row) {
 
 function parseCategoryFromFile(filePath) {
 
+  /*
+   * 'KLIA_저축성_교육.xls' 처럼 앞의 보험구분(저축성)에
+   * '저축'이 포함되어 오분류되지 않도록
+   * 보험구분 접두어와 확장자를 떼고 카테고리 부분만 비교한다.
+   * scraper.js가 '/'를 '_'로 바꿔 저장하므로 '간병_치매보험'도 인식한다.
+   */
   const name =
-    path.basename(filePath);
+    path.basename(filePath)
+      .replace(/^KLIA_(보장성|저축성)_/i, '')
+      .replace(/\.[^.]+$/, '');
+
+  if (/^간병[_·]?치매(보험)?$/.test(name)) {
+    return '간병/치매보험';
+  }
 
   const categories = [
 

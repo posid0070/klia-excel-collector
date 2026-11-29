@@ -968,6 +968,51 @@ async function goToActualPaginationHref(
    월말에 직전월을 재실행해도 대상월 기사까지 내려간다.
 ========================================================= */
 
+/* =========================================================
+   보험신보 RSS 대체 수집 (최근 50건, 전체 섹션)
+========================================================= */
+
+async function collectInsweekRss() {
+
+  const response =
+    await fetch(
+      'https://www.insweek.co.kr/rss/allArticle.xml',
+      { headers: { 'user-agent': 'Mozilla/5.0' } }
+    );
+
+  const xml =
+    await response.text();
+
+  const pick = (block, tag) =>
+    (
+      (block.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`)) || [])[1] ||
+      ''
+    )
+      .replace(/<!\[CDATA\[|\]\]>/g, '')
+      .trim();
+
+  const results =
+    [...xml.matchAll(/<item>[\s\S]*?<\/item>/g)]
+      .map(m => ({
+        title: pick(m[0], 'title'),
+        url: pick(m[0], 'link'),
+        articleDate: pick(m[0], 'pubDate').slice(0, 10)
+      }))
+      .filter(a =>
+        a.title &&
+        a.url &&
+        a.articleDate.startsWith(`${TARGET_MONTH}-`)
+      );
+
+  console.log(
+    `보험신보 RSS 대상월 기사: ${results.length}건 (최근 50건 범위만 포함)`
+  );
+
+  return results;
+
+}
+
+
 async function collectInsweekList(
   browser
 ) {
@@ -2703,10 +2748,30 @@ async function main() {
       보험신보 대상월 기사 목록
     */
 
-    const list =
-      await collectInsweekList(
-        browser
+    let list = [];
+
+    try {
+
+      list =
+        await collectInsweekList(
+          browser
+        );
+
+    } catch (error) {
+
+      /*
+        2026-11 보험신보 사이트가 page/섹션 파라미터를 무시하고
+        항상 최신 20건만 돌려주는 현상이 있어
+        목록 수집이 실패하면 RSS(최근 50건)로 대체한다.
+      */
+      console.warn(
+        `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
       );
+
+      list =
+        await collectInsweekRss();
+
+    }
 
 
     if (
