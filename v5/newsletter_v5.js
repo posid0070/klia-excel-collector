@@ -1771,6 +1771,87 @@ function buildBenefitBlock(
 }
 
 
+/* =========================================================
+   주요 특약 블록 (상품유형별 카드 내부)
+========================================================= */
+
+const NEW_BADGE =
+  '<span style="display:inline-block;font-size:10px;font-weight:800;color:#ffffff;background:#FF5E1F;border-radius:3px;padding:1px 5px;margin-right:5px;vertical-align:1px;">NEW</span>';
+
+
+function buildRiderBlock(
+  riders
+) {
+
+  if (
+    !riders.length
+  ) {
+    return '';
+  }
+
+  const items =
+    riders
+      .map(r => `
+        <p style="margin:0 0 7px 0;font-size:12px;line-height:1.65;color:#444444;">
+          ${r.신규 ? NEW_BADGE : ''}<b>${escapeHtml(r.특약명)}</b>
+          ${r.지급사유 ? `<br><span style="color:#777777;">${escapeHtml(r.지급사유)}</span>` : ''}
+        </p>`)
+      .join('');
+
+  return `
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"
+      style="margin-top:8px;background:#FFFCFA;border:1px solid #FFE3D6;border-radius:7px;">
+      <tr>
+        <td style="padding:10px 12px 4px 12px;">
+          <p style="margin:0 0 7px 0;font-size:11px;font-weight:800;color:#E84E12;">주요 특약</p>
+          ${items}
+        </td>
+      </tr>
+    </table>`;
+
+}
+
+
+/* =========================================================
+   이달 처음 공시된 특약 섹션
+========================================================= */
+
+function buildNewRiderSection(
+  riders
+) {
+
+  if (
+    !riders.length
+  ) {
+    return '';
+  }
+
+  const list =
+    riders
+      .slice(0, 12)
+      .map(r => `
+        <p style="margin:0 0 9px 0;font-size:12px;line-height:1.65;color:#444444;">
+          ${NEW_BADGE}<b>${escapeHtml(r.특약명)}</b>
+          <span style="color:#999999;">| ${escapeHtml(r.보험회사명)} · ${escapeHtml(r.카테고리)}</span>
+          ${r.지급사유 ? `<br><span style="color:#777777;">${escapeHtml(r.지급사유)}</span>` : ''}
+        </p>`)
+      .join('');
+
+  return `
+<tr>
+<td style="padding:25px 28px 18px 28px;border-bottom:1px solid #eeeeee;">
+  <span style="display:inline-block;font-size:11px;font-weight:700;color:#ffffff;background:#FF5E1F;padding:4px 10px;border-radius:3px;letter-spacing:1px;">NEW RIDER</span>
+  <h2 style="font-size:18px;font-weight:800;color:#222222;margin:11px 0 4px 0;">이달 처음 공시된 특약</h2>
+  <p style="font-size:12px;color:#999999;margin:0 0 14px 0;">
+    생명보험협회 공시 기준, 이전 판매개시 상품에서 확인되지 않은 특약입니다.${riders.length > 12 ? ` (총 ${riders.length}건 중 12건)` : ` (총 ${riders.length}건)`}
+  </p>
+  ${list}
+</td>
+</tr>`;
+
+}
+
+
 function buildDisclosureCards(
   samples
 ) {
@@ -1925,6 +2006,8 @@ function buildDisclosureCards(
           ${variantHtml}
 
           ${benefitHtml}
+
+          ${buildRiderBlock(item.주요특약 || [])}
 
         </td>
 
@@ -2471,6 +2554,9 @@ KLIA DISCLOSURE
 
 
 ${disclosureCards}
+
+
+${buildNewRiderSection(meta.newRiders || [])}
 
 
 <!-- INSURANCE NEWS -->

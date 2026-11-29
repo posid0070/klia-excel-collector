@@ -89,6 +89,10 @@ const HEADER_ALIASES = {
     '상품 명'
   ],
 
+  구분: [
+    '구분'
+  ],
+
   급부명칭: [
     '급부명칭',
     '급부명',
@@ -1051,6 +1055,86 @@ function findHeaderRowAndColumns(ws) {
    개별 XLS 읽기
 ========================================================= */
 
+/* =========================================================
+   특약 이력 (신규 특약 판별용)
+
+   협회 공시 파일에는 현재 판매중인 전체 상품이 들어 있으므로
+   대상월 이전 판매일자 상품의 특약명을 모아 두고,
+   대상월 상품의 특약 중 이 목록에 없는 것을 '신규 특약'으로 본다.
+========================================================= */
+
+const PAST_RIDERS =
+  new Set();
+
+
+function stripNested(text, open, close) {
+
+  let s = text;
+  let prev;
+  const re = new RegExp(`\\${open}[^\\${open}\\${close}]*\\${close}`, 'g');
+
+  do {
+    prev = s;
+    s = s.replace(re, '');
+  } while (s !== prev);
+
+  return s;
+
+}
+
+
+function riderKey(name) {
+
+  let s =
+    clean(name)
+      .replace(/\/.*$/, '');
+
+  s = stripNested(s, '(', ')');
+  s = stripNested(s, '[', ']');
+
+  return s
+    .replace(/^\s*R(?=[가-힣])/, '')
+    .replace(/무배당|유배당|비갱신형|갱신형|간편가입형?|간편심사형?|일반심사형?|간편/g, '')
+    .replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/g, '')
+    .replace(/[\s·ㆍ_\-]/g, '')
+    .toLowerCase();
+
+}
+
+
+function riderDisplayName(name) {
+
+  let s =
+    clean(name)
+      .replace(/\s*무배당\s*/g, ' ')
+      .replace(/\(무\)/g, '')
+      .replace(/\s*\/\s*해약환급금.*$/, '');
+
+  /* 해약환급금 관련 괄호 등 긴 꼬리표 제거 */
+  s = s.replace(/\((?:[^()]|\([^()]*\))*해약환급금(?:[^()]|\([^()]*\))*\)/g, '');
+
+  /* '(갱신형, )' 같은 빈 항목 정리 */
+  s = s
+    .replace(/,\s*\)/g, ')')
+    .replace(/\(\s*\)/g, '');
+
+  return clean(s);
+
+}
+
+
+function shortText(text, max) {
+
+  const s =
+    clean(text);
+
+  return s.length > max
+    ? s.slice(0, max - 1) + '…'
+    : s;
+
+}
+
+
 function readDataRows(filePath) {
 
   const category =
@@ -1222,6 +1306,28 @@ function readDataRows(filePath) {
 
 
       /*
+        대상월 이전 판매 상품의 특약명 → 이력에 저장
+      */
+
+      if (
+        saleDate &&
+        saleDate < `${TARGET_MONTH}-01` &&
+        clean(get('구분')) === '특약'
+      ) {
+
+        const key =
+          riderKey(
+            get('급부명칭')
+          );
+
+        if (key) {
+          PAST_RIDERS.add(key);
+        }
+
+      }
+
+
+      /*
         판매일자 기준 대상월만 추출
       */
 
@@ -1259,6 +1365,15 @@ function readDataRows(filePath) {
 
           상품형태:
             productParts.variants.join(' | '),
+
+          구분:
+            saving
+              ? ''
+              : clean(
+                  get(
+                    '구분'
+                  )
+                ),
 
           급부명칭:
             saving
@@ -1543,14 +1658,14 @@ function pickOneByProduct(
   }
 
 
-  const products =
+  const allProducts =
     [
       ...grouped.values()
     ];
 
 
   if (
-    !products.length
+    !allProducts.length
   ) {
 
     console.log(
@@ -1560,6 +1675,24 @@ function pickOneByProduct(
     return null;
 
   }
+
+
+  /*
+    신규 특약이 있는 상품을 우선 선정
+  */
+
+  const withNewRider =
+    allProducts.filter(
+      rows =>
+        buildRiderList(rows)
+          .some(r => r.신규)
+    );
+
+
+  const products =
+    withNewRider.length
+      ? withNewRider
+      : allProducts;
 
 
   const rng =
@@ -1587,6 +1720,16 @@ function pickOneByProduct(
   */
 
   const representative =
+
+    rows.find(
+      r =>
+        r.구분 === '주계약' &&
+        clean(
+          r.급부명칭
+        )
+    )
+
+    ||
 
     rows.find(
       r =>
@@ -1634,9 +1777,161 @@ function pickOneByProduct(
 
     지급금액:
       representative
-        .지급금액
+        .지급금액,
+
+    주요특약:
+      buildRiderList(rows)
+        .slice(0, 4)
 
   };
+
+}
+
+
+/* =========================================================
+   상품 1개의 특약 목록 (신규 특약 우선)
+========================================================= */
+
+function buildRiderList(
+  rows
+) {
+
+  const map =
+    new Map();
+
+
+  for (
+    const r
+    of rows
+  ) {
+
+    if (
+      r.구분 !== '특약' ||
+      !clean(r.급부명칭)
+    ) {
+      continue;
+    }
+
+    const key =
+      riderKey(
+        r.급부명칭
+      );
+
+    if (
+      !key ||
+      map.has(key)
+    ) {
+      continue;
+    }
+
+    map.set(
+      key,
+      {
+        특약명:
+          riderDisplayName(
+            r.급부명칭
+          ),
+
+        지급사유:
+          shortText(
+            r.지급사유,
+            110
+          ),
+
+        지급금액:
+          shortText(
+            r.지급금액,
+            60
+          ),
+
+        신규:
+          !PAST_RIDERS.has(key)
+      }
+    );
+
+  }
+
+
+  return [
+    ...map.values()
+  ].sort(
+    (a, b) =>
+      Number(b.신규) -
+      Number(a.신규)
+  );
+
+}
+
+
+/* =========================================================
+   대상월 전체 신규 특약 목록
+========================================================= */
+
+function buildNewRiders(
+  records
+) {
+
+  const map =
+    new Map();
+
+
+  for (
+    const { category, row }
+    of records
+  ) {
+
+    if (
+      row.구분 !== '특약' ||
+      !clean(row.급부명칭)
+    ) {
+      continue;
+    }
+
+    const key =
+      riderKey(
+        row.급부명칭
+      );
+
+    if (
+      !key ||
+      PAST_RIDERS.has(key) ||
+      map.has(key)
+    ) {
+      continue;
+    }
+
+    map.set(
+      key,
+      {
+        카테고리:
+          category,
+
+        보험회사명:
+          row.보험회사명,
+
+        상품명:
+          row.정리상품명 ||
+          row.상품명,
+
+        특약명:
+          riderDisplayName(
+            row.급부명칭
+          ),
+
+        지급사유:
+          shortText(
+            row.지급사유,
+            110
+          )
+      }
+    );
+
+  }
+
+
+  return [
+    ...map.values()
+  ];
 
 }
 
@@ -2185,7 +2480,12 @@ async function main() {
 
       ),
 
-    newsletterSamples
+    newsletterSamples,
+
+    newRiders:
+      buildNewRiders(
+        records
+      )
 
   };
 
