@@ -2687,7 +2687,7 @@ function compactNewsCard(articles) {
 
   return cardBox(`
     ${sectionTitle('NEWS PICK', '보험신보 신상품 5선', '제목을 누르면 기사 원문으로 이동합니다.')}
-    ${list}`, C.gold);
+    ${list || `<p style="margin:0;font-size:12px;color:#888888;">이번 발송에서는 보험신보 신상품 기사 목록을 불러오지 못했습니다.</p>`}`, C.gold);
 
 }
 
@@ -3512,12 +3512,17 @@ async function main() {
 
     }
 
+    /*
+      기사 목록을 못 가져와도 메일은 발송한다
+      (보험신보 섹션만 '불러오지 못함'으로 표시)
+    */
+
     if (
       list.length === 0
     ) {
 
-      throw new Error(
-        `보험신보 ${TARGET_MONTH} 대상월 기사를 찾지 못했습니다.`
+      console.warn(
+        `보험신보 ${TARGET_MONTH} 대상월 기사를 찾지 못했습니다. 기사 섹션 없이 진행합니다.`
       );
 
     }
@@ -3534,10 +3539,12 @@ async function main() {
 
 
     const enriched =
-      await enrichArticles(
-        browser,
-        list
-      );
+      list.length
+        ? await enrichArticles(
+            browser,
+            list
+          )
+        : [];
 
 
     /*
@@ -3562,26 +3569,17 @@ async function main() {
       );
 
 
-    if (
-      lifeArticles.length === 0
-    ) {
-
-      throw new Error(
-        `보험신보 ${TARGET_MONTH} 생명보험 신상품 후보가 0건입니다.`
-      );
-
-    }
-
-
     /*
       4.
       5건 선정
     */
 
     selected =
-      selectFiveArticles(
-        lifeArticles
-      );
+      lifeArticles.length
+        ? selectFiveArticles(
+            lifeArticles
+          )
+        : [];
 
 
     console.log(
@@ -3605,8 +3603,8 @@ async function main() {
       selected.length === 0
     ) {
 
-      throw new Error(
-        '보험신보 최종 선정 기사가 없습니다.'
+      console.warn(
+        '보험신보 최종 선정 기사가 없습니다. 기사 섹션 없이 발송합니다.'
       );
 
     }
