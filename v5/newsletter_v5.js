@@ -1779,8 +1779,25 @@ const NEW_BADGE =
   '<span style="display:inline-block;font-size:10px;font-weight:800;color:#ffffff;background:#FF5E1F;border-radius:3px;padding:1px 5px;margin-right:5px;vertical-align:1px;">NEW</span>';
 
 
+function buildArticleSummaryHtml(
+  r
+) {
+
+  if (!r.기사요약) {
+    return '';
+  }
+
+  return `<br><span style="display:inline-block;margin-top:4px;color:#555555;">
+    <b style="color:#E84E12;">기사 요약</b> ${escapeHtml(r.기사요약)}
+    ${r.기사URL ? ` <a href="${escapeHtml(r.기사URL)}" target="_blank" style="color:#999999;">[원문]</a>` : ''}
+  </span>`;
+
+}
+
+
 function buildRiderBlock(
-  riders
+  riders,
+  title = '주요 특약'
 ) {
 
   if (
@@ -1794,7 +1811,9 @@ function buildRiderBlock(
       .map(r => `
         <p style="margin:0 0 7px 0;font-size:12px;line-height:1.65;color:#444444;">
           ${r.신규 ? NEW_BADGE : ''}<b>${escapeHtml(r.특약명)}</b>
+          ${r.부여기간 ? `<br><span style="color:#888888;">배타적 사용권 ${escapeHtml(r.부여기간)}</span>` : ''}
           ${r.지급사유 ? `<br><span style="color:#777777;">${escapeHtml(r.지급사유)}</span>` : ''}
+          ${buildArticleSummaryHtml(r)}
         </p>`)
       .join('');
 
@@ -1803,11 +1822,101 @@ function buildRiderBlock(
       style="margin-top:8px;background:#FFFCFA;border:1px solid #FFE3D6;border-radius:7px;">
       <tr>
         <td style="padding:10px 12px 4px 12px;">
-          <p style="margin:0 0 7px 0;font-size:11px;font-weight:800;color:#E84E12;">주요 특약</p>
+          <p style="margin:0 0 7px 0;font-size:11px;font-weight:800;color:#E84E12;">${escapeHtml(title)}</p>
           ${items}
         </td>
       </tr>
     </table>`;
+
+}
+
+
+/* =========================================================
+   배타적 사용권 ↔ 보험신보 기사 매칭
+   (특약명/상품명 키워드 또는 '회사명 + 배타적' 제목)
+========================================================= */
+
+function compactKey(text) {
+
+  return String(text || '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+    .replace(/무배당|\(무\)|갱신형|특약|보험/g, '')
+    .replace(/[\s'"‘’“”·ㆍ_\-]/g, '')
+    .toLowerCase();
+
+}
+
+
+function attachExclusiveArticles(
+  exclusives,
+  articles
+) {
+
+  for (const x of exclusives) {
+
+    const key = compactKey(x.상품명);
+    const company = String(x.보험회사명 || '').replace(/생명.*$/, '');
+
+    const hit =
+      articles.find(a =>
+        key.length >= 4 &&
+        compactKey(a.title).includes(key)
+      ) ||
+      articles.find(a =>
+        a.title.includes(company) &&
+        /배타적/.test(a.title)
+      ) ||
+      articles.find(a =>
+        key.length >= 4 &&
+        a.title.includes(company) &&
+        compactKey(a.body).includes(key)
+      );
+
+    if (hit) {
+
+      x.기사제목 = hit.title;
+      x.기사URL = hit.url;
+      x.기사요약 = summarizeArticle(hit.body);
+
+      console.log(`배타적사용권 기사 매칭: ${x.보험회사명} ${x.상품명} → ${hit.title}`);
+
+    } else {
+
+      console.log(`배타적사용권 기사 없음: ${x.보험회사명} ${x.상품명}`);
+
+    }
+
+  }
+
+}
+
+
+/* 배타적 사용권 항목 → 상품유형별 카드 형태 */
+function exclusiveToCard(
+  x
+) {
+
+  return {
+    카테고리: x.카테고리 || '배타적 사용권',
+    보험회사명: x.보험회사명,
+    상품명: x.공시상품 || x.상품명,
+    정리상품명: x.공시상품 || x.상품명,
+    상품형태: '',
+    급부명칭: '',
+    지급사유: '',
+    지급금액: '',
+    배타적: true,
+    주요특약: [
+      {
+        특약명: x.상품명,
+        부여기간: x.부여기간,
+        지급사유: x.지급사유,
+        기사요약: x.기사요약,
+        기사URL: x.기사URL,
+        신규: true
+      }
+    ]
+  };
 
 }
 
@@ -1836,6 +1945,7 @@ function buildExclusiveSection(
           <span style="color:#999999;">| ${escapeHtml(r.보험회사명)}</span>
           <br><span style="color:#888888;">부여기간 ${escapeHtml(r.부여기간)}</span>
           ${r.지급사유 ? `<br><span style="color:#777777;">${escapeHtml(r.지급사유)}</span>` : ''}
+          ${buildArticleSummaryHtml(r)}
         </p>`)
       .join('');
 
@@ -1902,7 +2012,7 @@ function buildDisclosureCards(
           clean(item.지급금액)
         );
 
-        const benefitHtml = isSavingCategory
+        const benefitHtml = (isSavingCategory || item.배타적)
           ? ''
           : hasBenefit
             ? [
@@ -2011,7 +2121,7 @@ function buildDisclosureCards(
 
           ${benefitHtml}
 
-          ${buildRiderBlock(item.주요특약 || [])}
+          ${buildRiderBlock(item.주요특약 || [], item.배타적 ? '배타적 사용권 획득' : '주요 특약')}
 
         </td>
 
@@ -2271,9 +2381,38 @@ function buildHtml(
       );
 
 
+  /*
+    배타적 사용권 NEW 항목을 같은 상품유형 카드 바로 뒤에 추가
+    (상품유형을 못 찾으면 맨 뒤에 추가)
+  */
+
+  const mergedSamples =
+    [...filteredDisclosureSamples];
+
+  for (const x of (meta.exclusiveRights || [])) {
+
+    const card = exclusiveToCard(x);
+
+    let pos = -1;
+
+    mergedSamples.forEach((s, i) => {
+      if (clean(s.카테고리) === clean(card.카테고리)) {
+        pos = i;
+      }
+    });
+
+    if (pos >= 0) {
+      mergedSamples.splice(pos + 1, 0, card);
+    } else {
+      mergedSamples.push(card);
+    }
+
+  }
+
+
   const disclosureCards =
     buildDisclosureCards(
-      filteredDisclosureSamples
+      mergedSamples
     );
 
 
@@ -2942,6 +3081,16 @@ async function main() {
         browser,
         list
       );
+
+
+    /*
+      배타적 사용권 항목 ↔ 보험신보 기사 매칭 → 기사 요약
+    */
+
+    attachExclusiveArticles(
+      meta.exclusiveRights || [],
+      enriched
+    );
 
 
     /*

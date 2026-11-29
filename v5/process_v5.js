@@ -1070,12 +1070,17 @@ let EXCL_KEYS =
   [];
 
 
+/* 판매일자와 무관한 전체 공시 행 (배타적 사용권 상품 위치 확인용) */
+const ALL_ROWS =
+  [];
+
+
+/* 협회 배타적사용권 부여상품 전체 목록 */
 async function fetchExclusiveRights() {
 
   const out = [];
-  const monthStart = `${TARGET_MONTH}-01`;
 
-  for (let pageIndex = 1; pageIndex <= 6; pageIndex++) {
+  for (let pageIndex = 1; pageIndex <= 40; pageIndex++) {
 
     const response =
       await fetch(
@@ -1136,28 +1141,26 @@ async function fetchExclusiveRights() {
 
     }
 
-    /* 신청일이 대상월보다 6개월 이상 이전이면 더 볼 필요 없음 */
-    const oldest =
-      rows.map(c => c[2]).sort()[0] || '';
-
-    if (oldest && oldest < shiftMonth(monthStart, -6)) {
-      break;
-    }
-
   }
 
-  return out.filter(x =>
-    x.부여시작.startsWith(`${TARGET_MONTH}-`)
-  );
+  return out;
 
 }
 
 
-function shiftMonth(isoDate, delta) {
+function sameCompany(a, b) {
 
-  const d = new Date(isoDate + 'T00:00:00Z');
-  d.setUTCMonth(d.getUTCMonth() + delta);
-  return d.toISOString().slice(0, 10);
+  const x = norm(a).replace(/생명보험|생명|보험/g, '');
+  const y = norm(b).replace(/생명보험|생명|보험/g, '');
+
+  return Boolean(x && y && (x.includes(y) || y.includes(x)));
+
+}
+
+
+function keyMatch(a, b) {
+
+  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
 
 }
 
@@ -1410,6 +1413,24 @@ function readDataRows(filePath) {
             '판매일자'
           )
         );
+
+
+      /*
+        전체 공시 행 보관 (배타적 사용권 상품 찾기용)
+      */
+
+      ALL_ROWS.push({
+        category,
+        row: {
+          보험회사명: company,
+          상품명: productParts.original,
+          정리상품명: productParts.normalized,
+          구분: clean(get('구분')),
+          급부명칭: clean(get('급부명칭')),
+          지급사유: clean(get('지급사유')),
+          판매일자: saleDate
+        }
+      });
 
 
       /*
@@ -1957,25 +1978,51 @@ function attachExclusiveDetails(
   records
 ) {
 
+  /* 대상월 판매상품 우선, 없으면 전체 공시상품에서 찾기 */
+  const pools = [records, ALL_ROWS];
+
   return exclusives.map(x => {
 
-    const hit =
-      records.find(({ row }) => {
-        const k = riderKey(row.급부명칭 || '');
-        const p = riderKey(row.정리상품명 || row.상품명 || '');
-        return (
-          (k && (k === x.key || k.includes(x.key) || x.key.includes(k))) ||
-          (p && (p === x.key || p.includes(x.key) || x.key.includes(p)))
-        );
-      });
+    let hit = null;
+    let isProduct = false;
+
+    for (const pool of pools) {
+
+      for (const item of pool) {
+
+        if (!sameCompany(item.row.보험회사명, x.보험회사명)) {
+          continue;
+        }
+
+        if (keyMatch(riderKey(item.row.급부명칭 || ''), x.key)) {
+          hit = item;
+          break;
+        }
+
+        if (keyMatch(riderKey(item.row.정리상품명 || item.row.상품명 || ''), x.key)) {
+          hit = item;
+          isProduct = true;
+          break;
+        }
+
+      }
+
+      if (hit) {
+        break;
+      }
+
+    }
 
     return {
       보험회사명: x.보험회사명,
       상품명: riderDisplayName(x.상품명),
       신청일: x.신청일,
       부여기간: `${x.부여시작} ~ ${x.부여종료}`,
+      구분: isProduct || !/특약/.test(x.상품명) ? '상품' : '특약',
+      카테고리: hit ? hit.category : '',
       공시상품: hit ? (hit.row.정리상품명 || hit.row.상품명) : '',
-      지급사유: hit ? shortText(hit.row.지급사유, 110) : ''
+      판매일자: hit ? hit.row.판매일자 : '',
+      지급사유: hit && !isProduct ? shortText(hit.row.지급사유, 110) : ''
     };
 
   });
@@ -2296,11 +2343,11 @@ async function main() {
      배타적 사용권 (부여 시작일이 대상월인 것만)
   ======================================================= */
 
-  let exclusives = [];
+  let exclusivesAll = [];
 
   try {
 
-    exclusives =
+    exclusivesAll =
       await fetchExclusiveRights();
 
   } catch (error) {
@@ -2310,6 +2357,11 @@ async function main() {
     );
 
   }
+
+  const exclusives =
+    exclusivesAll.filter(x =>
+      x.부여시작.startsWith(`${TARGET_MONTH}-`)
+    );
 
   EXCL_KEYS =
     exclusives.map(x => x.key);
@@ -2504,6 +2556,35 @@ async function main() {
     wb,
     wsSummary,
     '요약'
+  );
+
+
+  /* 배타적사용권 부여상품 시트 */
+
+  const wsExcl =
+    XLSX.utils.json_to_sheet(
+      exclusivesAll.map(x => ({
+        회사: x.보험회사명,
+        신청일: x.신청일,
+        상품명: x.상품명,
+        부여기간: `${x.부여시작} ~ ${x.부여종료}`
+      })),
+      {
+        header: ['회사', '신청일', '상품명', '부여기간']
+      }
+    );
+
+  wsExcl['!cols'] = [
+    { wch: 16 },
+    { wch: 12 },
+    { wch: 60 },
+    { wch: 26 }
+  ];
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    wsExcl,
+    '배타적사용권'
   );
 
 
