@@ -1847,7 +1847,67 @@ function compactKey(text) {
 }
 
 
-function attachExclusiveArticles(
+/*
+  신상품 섹션에 없으면 보험신보 전체 검색 (예: '보험가 소식' 섹션 기사)
+*/
+async function searchInsweekArticle(
+  browser,
+  x
+) {
+
+  const base =
+    String(x.상품명 || '')
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+      .replace(/무배당/g, '')
+      .trim();
+
+  const words =
+    [...new Set([base, base.replace(/특약$/, '')])]
+      .filter(w => w.length >= 4);
+
+  const page =
+    await browser.newPage();
+
+  try {
+
+    for (const w of words) {
+
+      await page.goto(
+        `https://www.insweek.co.kr/news/articleList.html?sc_area=A&view_type=sm&sc_word=${encodeURIComponent(w)}`,
+        { waitUntil: 'domcontentloaded', timeout: 30000 }
+      );
+
+      await page.waitForTimeout(1500);
+
+      const found =
+        await page.$$eval(
+          'article#section-list h2.altlist-subject a[href*="articleView.html"]',
+          as => as.map(a => ({ title: a.innerText.trim(), url: a.href }))
+        );
+
+      if (found.length) {
+        return found[0];
+      }
+
+    }
+
+  } catch (e) {
+
+    console.log(`보험신보 검색 실패: ${x.상품명} / ${e.message}`);
+
+  } finally {
+
+    await page.close();
+
+  }
+
+  return null;
+
+}
+
+
+async function attachExclusiveArticles(
+  browser,
   exclusives,
   articles
 ) {
@@ -1857,7 +1917,7 @@ function attachExclusiveArticles(
     const key = compactKey(x.상품명);
     const company = String(x.보험회사명 || '').replace(/생명.*$/, '');
 
-    const hit =
+    let hit =
       articles.find(a =>
         key.length >= 4 &&
         compactKey(a.title).includes(key)
@@ -1871,6 +1931,28 @@ function attachExclusiveArticles(
         a.title.includes(company) &&
         compactKey(a.body).includes(key)
       );
+
+    if (!hit) {
+
+      const found =
+        await searchInsweekArticle(
+          browser,
+          x
+        );
+
+      if (found) {
+
+        const [withBody] =
+          await enrichArticles(
+            browser,
+            [found]
+          );
+
+        hit = withBody || null;
+
+      }
+
+    }
 
     if (hit) {
 
@@ -3087,7 +3169,8 @@ async function main() {
       배타적 사용권 항목 ↔ 보험신보 기사 매칭 → 기사 요약
     */
 
-    attachExclusiveArticles(
+    await attachExclusiveArticles(
+      browser,
       meta.exclusiveRights || [],
       enriched
     );
