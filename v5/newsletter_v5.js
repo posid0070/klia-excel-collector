@@ -409,7 +409,7 @@ function parseInsweekDate(text) {
 ========================================================= */
 
 const INSWEEK_URL =
-  'https://www.insweek.co.kr/news/articleList.html?sc_sub_section_code=S2N19&view_type=sm';
+  'https://www.insweek.co.kr/news/articleList.html?page=1&sc_sub_section_code=S2N19&view_type=sm';
 
 
 /* =========================================================
@@ -542,150 +542,175 @@ async function getActualPaginationHref(
   targetPageNo
 ) {
 
-  const href =
+  const result =
     await page.evaluate(
       targetPageNo => {
 
-        const selectors = [
-
-          'article#section-list a.pagination-link[href*="page="]',
-
-          'article#section-list ul.pagination a[href*="page="]',
-
-          'article#section-list a[href*="page="]'
-
-        ];
+        const candidates =
+          [
+            ...document.querySelectorAll(
+              'a[href*="articleList.html"][href*="page="]'
+            )
+          ];
 
 
-        const seen =
-          new Set();
-
-
-        const links =
+        const validLinks =
           [];
 
 
         for (
-          const selector
-          of selectors
+          const element
+          of candidates
         ) {
 
-          for (
-            const element
-            of document.querySelectorAll(
-              selector
-            )
+          const rawHref =
+            element.getAttribute(
+              'href'
+            ) ||
+            '';
+
+
+          if (
+            !rawHref
           ) {
 
-            const rawHref =
-              element.getAttribute(
-                'href'
-              ) ||
-              '';
-
-
-            if (
-              !rawHref
-            ) {
-
-              continue;
-
-            }
-
-
-            let absoluteHref =
-              '';
-
-
-            try {
-
-              absoluteHref =
-                new URL(
-                  rawHref,
-                  document.baseURI
-                ).href;
-
-            } catch {
-
-              continue;
-
-            }
-
-
-            if (
-              seen.has(
-                absoluteHref
-              )
-            ) {
-
-              continue;
-
-            }
-
-
-            seen.add(
-              absoluteHref
-            );
-
-
-            let pageNo =
-              0;
-
-
-            try {
-
-              pageNo =
-                Number(
-                  new URL(
-                    absoluteHref
-                  )
-                    .searchParams
-                    .get('page')
-                ) || 0;
-
-            } catch {
-
-              pageNo = 0;
-
-            }
-
-
-            links.push({
-
-              href:
-                absoluteHref,
-
-              pageNo,
-
-              text:
-                (
-                  element.textContent ||
-                  ''
-                )
-                  .replace(
-                    /\s+/g,
-                    ' '
-                  )
-                  .trim()
-
-            });
+            continue;
 
           }
+
+
+          let url;
+
+
+          try {
+
+            url =
+              new URL(
+                rawHref,
+                document.baseURI
+              );
+
+          } catch {
+
+            continue;
+
+          }
+
+
+          /*
+            반드시 보험신보 "신상품" 목록 링크만 허용한다.
+
+            허용 예)
+            /news/articleList.html?page=2&total=2130
+            &sc_sub_section_code=S2N19&view_type=sm
+
+            제외 예)
+            /news/articleList.html?page=2&total=71947
+            → 전체기사 페이지
+          */
+
+          if (
+            url.hostname !==
+              'www.insweek.co.kr'
+          ) {
+
+            continue;
+
+          }
+
+
+          if (
+            url.pathname !==
+              '/news/articleList.html'
+          ) {
+
+            continue;
+
+          }
+
+
+          if (
+            url.searchParams.get(
+              'sc_sub_section_code'
+            ) !==
+              'S2N19'
+          ) {
+
+            continue;
+
+          }
+
+
+          if (
+            url.searchParams.get(
+              'view_type'
+            ) !==
+              'sm'
+          ) {
+
+            continue;
+
+          }
+
+
+          const pageNo =
+            Number(
+              url.searchParams.get(
+                'page'
+              )
+            ) || 0;
+
+
+          if (
+            pageNo !==
+              targetPageNo
+          ) {
+
+            continue;
+
+          }
+
+
+          validLinks.push({
+
+            href:
+              url.href,
+
+            text:
+              (
+                element.textContent ||
+                ''
+              )
+                .replace(
+                  /\s+/g,
+                  ' '
+                )
+                .trim(),
+
+            total:
+              url.searchParams.get(
+                'total'
+              ) ||
+              ''
+
+          });
 
         }
 
 
-        const target =
-          links.find(
-            item =>
-              item.pageNo ===
-              targetPageNo
-          );
+        /*
+          동일 페이지 번호 링크가 여러 개 있어도
+          S2N19 + view_type=sm 조건을 만족하는 것만 남는다.
+          보통 1개만 남는다.
+        */
 
-
-        return target
-          ? target.href
-          : '';
+        return {
+          href:
+            validLinks[0]?.href ||
+            '',
+          matches:
+            validLinks
+        };
 
       },
 
@@ -693,8 +718,25 @@ async function getActualPaginationHref(
     );
 
 
+  if (
+    result.matches?.length
+  ) {
+
+    console.log(
+      `신상품 페이지네이션 후보 ${targetPageNo}페이지: ` +
+      result.matches
+        .map(
+          item =>
+            `${item.href}`
+        )
+        .join(' | ')
+    );
+
+  }
+
+
   return clean(
-    href
+    result.href
   );
 
 }
@@ -848,8 +890,28 @@ async function goToActualPaginationHref(
   }
 
 
+  const verifiedUrl =
+    new URL(
+      actualHref
+    );
+
+
+  if (
+    verifiedUrl.hostname !== 'www.insweek.co.kr' ||
+    verifiedUrl.pathname !== '/news/articleList.html' ||
+    verifiedUrl.searchParams.get('sc_sub_section_code') !== 'S2N19' ||
+    verifiedUrl.searchParams.get('view_type') !== 'sm'
+  ) {
+
+    throw new Error(
+      `신상품 페이지가 아닌 href가 감지되어 이동을 차단했습니다: ${actualHref}`
+    );
+
+  }
+
+
   console.log(
-    `사이트 실제 href 사용: ${actualHref}`
+    `신상품 실제 href 사용: ${actualHref}`
   );
 
 
