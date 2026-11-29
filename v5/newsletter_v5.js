@@ -1813,26 +1813,28 @@ function buildRiderBlock(
 
 
 /* =========================================================
-   이달 처음 공시된 특약 섹션
+   이달 배타적 사용권 획득 섹션
+   (부여기간 시작일이 대상월인 항목만)
 ========================================================= */
 
-function buildNewRiderSection(
-  riders
+function buildExclusiveSection(
+  items,
+  listUrl
 ) {
 
   if (
-    !riders.length
+    !items.length
   ) {
     return '';
   }
 
   const list =
-    riders
-      .slice(0, 12)
+    items
       .map(r => `
-        <p style="margin:0 0 9px 0;font-size:12px;line-height:1.65;color:#444444;">
-          ${NEW_BADGE}<b>${escapeHtml(r.특약명)}</b>
-          <span style="color:#999999;">| ${escapeHtml(r.보험회사명)} · ${escapeHtml(r.카테고리)}</span>
+        <p style="margin:0 0 11px 0;font-size:12px;line-height:1.65;color:#444444;">
+          ${NEW_BADGE}<b>${escapeHtml(r.상품명)}</b>
+          <span style="color:#999999;">| ${escapeHtml(r.보험회사명)}</span>
+          <br><span style="color:#888888;">부여기간 ${escapeHtml(r.부여기간)}</span>
           ${r.지급사유 ? `<br><span style="color:#777777;">${escapeHtml(r.지급사유)}</span>` : ''}
         </p>`)
       .join('');
@@ -1840,10 +1842,12 @@ function buildNewRiderSection(
   return `
 <tr>
 <td style="padding:25px 28px 18px 28px;border-bottom:1px solid #eeeeee;">
-  <span style="display:inline-block;font-size:11px;font-weight:700;color:#ffffff;background:#FF5E1F;padding:4px 10px;border-radius:3px;letter-spacing:1px;">NEW RIDER</span>
-  <h2 style="font-size:18px;font-weight:800;color:#222222;margin:11px 0 4px 0;">이달 처음 공시된 특약</h2>
+  <span style="display:inline-block;font-size:11px;font-weight:700;color:#ffffff;background:#FF5E1F;padding:4px 10px;border-radius:3px;letter-spacing:1px;">EXCLUSIVE RIGHT</span>
+  <h2 style="font-size:18px;font-weight:800;color:#222222;margin:11px 0 4px 0;">이달 배타적 사용권 획득</h2>
   <p style="font-size:12px;color:#999999;margin:0 0 14px 0;">
-    생명보험협회 공시 기준, 이전 판매개시 상품에서 확인되지 않은 특약입니다.${riders.length > 12 ? ` (총 ${riders.length}건 중 12건)` : ` (총 ${riders.length}건)`}
+    생명보험협회 신상품심의위원회에서 이달 배타적 사용권이 부여된 상품·특약입니다. (총 ${items.length}건)
+    상품 카드의 <b>NEW</b> 표시도 이 목록에 해당하는 특약에만 붙습니다.
+    ${listUrl ? `<a href="${escapeHtml(listUrl)}" target="_blank" style="color:#E84E12;">협회 목록 보기</a>` : ''}
   </p>
   ${list}
 </td>
@@ -2556,7 +2560,7 @@ KLIA DISCLOSURE
 ${disclosureCards}
 
 
-${buildNewRiderSection(meta.newRiders || [])}
+${buildExclusiveSection(meta.exclusiveRights || [], meta.exclusiveListUrl)}
 
 
 <!-- INSURANCE NEWS -->

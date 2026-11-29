@@ -1056,15 +1056,122 @@ function findHeaderRowAndColumns(ws) {
 ========================================================= */
 
 /* =========================================================
-   특약 이력 (신규 특약 판별용)
+   배타적 사용권 (신규 특약 판별용)
 
-   협회 공시 파일에는 현재 판매중인 전체 상품이 들어 있으므로
-   대상월 이전 판매일자 상품의 특약명을 모아 두고,
-   대상월 상품의 특약 중 이 목록에 없는 것을 '신규 특약'으로 본다.
+   생명보험협회 '배타적사용권 부여상품' 목록 중
+   부여기간 시작일이 대상월인 상품·특약만 NEW로 본다.
+   예) 부여기간 2026-11-10 ~ → 2026-11월에만 NEW, 12월에는 제외
 ========================================================= */
 
-const PAST_RIDERS =
-  new Set();
+const EXCL_LIST_URL =
+  'https://www.klia.or.kr/member/exclUse/exclProduct/list.do';
+
+let EXCL_KEYS =
+  [];
+
+
+async function fetchExclusiveRights() {
+
+  const out = [];
+  const monthStart = `${TARGET_MONTH}-01`;
+
+  for (let pageIndex = 1; pageIndex <= 6; pageIndex++) {
+
+    const response =
+      await fetch(
+        `${EXCL_LIST_URL}?pageIndex=${pageIndex}`,
+        { headers: { 'user-agent': 'Mozilla/5.0' } }
+      );
+
+    const html =
+      await response.text();
+
+    const rows =
+      [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)]
+        .map(m =>
+          [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)]
+            .map(c => decodeHtmlEntities(c[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim())
+        )
+        .filter(c => c.length >= 5 && /^\d+$/.test(c[0]));
+
+    if (!rows.length) {
+      break;
+    }
+
+    for (const c of rows) {
+
+      const company = c[1];
+
+      /* 상품명 칸은 '상품명 상품명 다운로드 회사 신청일 : …' 형태 */
+      let name =
+        c[3]
+          .split(' 다운로드')[0]
+          .split(` ${company} 신청일`)[0]
+          .trim();
+
+      const half = (name.length - 1) / 2;
+
+      if (
+        Number.isInteger(half) &&
+        name.slice(0, half) === name.slice(half + 1)
+      ) {
+        name = name.slice(0, half);
+      }
+
+      const period =
+        c[4].match(/(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})/);
+
+      if (!period) {
+        continue;
+      }
+
+      out.push({
+        보험회사명: company,
+        신청일: c[2],
+        상품명: name,
+        부여시작: period[1],
+        부여종료: period[2],
+        key: riderKey(name)
+      });
+
+    }
+
+    /* 신청일이 대상월보다 6개월 이상 이전이면 더 볼 필요 없음 */
+    const oldest =
+      rows.map(c => c[2]).sort()[0] || '';
+
+    if (oldest && oldest < shiftMonth(monthStart, -6)) {
+      break;
+    }
+
+  }
+
+  return out.filter(x =>
+    x.부여시작.startsWith(`${TARGET_MONTH}-`)
+  );
+
+}
+
+
+function shiftMonth(isoDate, delta) {
+
+  const d = new Date(isoDate + 'T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() + delta);
+  return d.toISOString().slice(0, 10);
+
+}
+
+
+function isExclusiveRider(key) {
+
+  return Boolean(
+    key &&
+    EXCL_KEYS.some(k =>
+      k && (k === key || k.includes(key) || key.includes(k))
+    )
+  );
+
+}
 
 
 function stripNested(text, open, close) {
@@ -1303,28 +1410,6 @@ function readDataRows(filePath) {
             '판매일자'
           )
         );
-
-
-      /*
-        대상월 이전 판매 상품의 특약명 → 이력에 저장
-      */
-
-      if (
-        saleDate &&
-        saleDate < `${TARGET_MONTH}-01` &&
-        clean(get('구분')) === '특약'
-      ) {
-
-        const key =
-          riderKey(
-            get('급부명칭')
-          );
-
-        if (key) {
-          PAST_RIDERS.add(key);
-        }
-
-      }
 
 
       /*
@@ -1845,7 +1930,7 @@ function buildRiderList(
           ),
 
         신규:
-          !PAST_RIDERS.has(key)
+          isExclusiveRider(key)
       }
     );
 
@@ -1864,74 +1949,36 @@ function buildRiderList(
 
 
 /* =========================================================
-   대상월 전체 신규 특약 목록
+   배타적 사용권 항목별로 대상월 공시 상품에서 지급사유 찾기
 ========================================================= */
 
-function buildNewRiders(
+function attachExclusiveDetails(
+  exclusives,
   records
 ) {
 
-  const map =
-    new Map();
+  return exclusives.map(x => {
 
+    const hit =
+      records.find(({ row }) => {
+        const k = riderKey(row.급부명칭 || '');
+        const p = riderKey(row.정리상품명 || row.상품명 || '');
+        return (
+          (k && (k === x.key || k.includes(x.key) || x.key.includes(k))) ||
+          (p && (p === x.key || p.includes(x.key) || x.key.includes(p)))
+        );
+      });
 
-  for (
-    const { category, row }
-    of records
-  ) {
+    return {
+      보험회사명: x.보험회사명,
+      상품명: riderDisplayName(x.상품명),
+      신청일: x.신청일,
+      부여기간: `${x.부여시작} ~ ${x.부여종료}`,
+      공시상품: hit ? (hit.row.정리상품명 || hit.row.상품명) : '',
+      지급사유: hit ? shortText(hit.row.지급사유, 110) : ''
+    };
 
-    if (
-      row.구분 !== '특약' ||
-      !clean(row.급부명칭)
-    ) {
-      continue;
-    }
-
-    const key =
-      riderKey(
-        row.급부명칭
-      );
-
-    if (
-      !key ||
-      PAST_RIDERS.has(key) ||
-      map.has(key)
-    ) {
-      continue;
-    }
-
-    map.set(
-      key,
-      {
-        카테고리:
-          category,
-
-        보험회사명:
-          row.보험회사명,
-
-        상품명:
-          row.정리상품명 ||
-          row.상품명,
-
-        특약명:
-          riderDisplayName(
-            row.급부명칭
-          ),
-
-        지급사유:
-          shortText(
-            row.지급사유,
-            110
-          )
-      }
-    );
-
-  }
-
-
-  return [
-    ...map.values()
-  ];
+  });
 
 }
 
@@ -2246,6 +2293,34 @@ async function main() {
 
 
   /* =======================================================
+     배타적 사용권 (부여 시작일이 대상월인 것만)
+  ======================================================= */
+
+  let exclusives = [];
+
+  try {
+
+    exclusives =
+      await fetchExclusiveRights();
+
+  } catch (error) {
+
+    console.log(
+      `배타적사용권 목록 수집 실패 (NEW 표시 없이 진행): ${error.message}`
+    );
+
+  }
+
+  EXCL_KEYS =
+    exclusives.map(x => x.key);
+
+  console.log(
+    `${TARGET_MONTH} 배타적사용권 부여: ${exclusives.length}건` +
+    exclusives.map(x => `\n  - ${x.보험회사명} | ${x.상품명} | ${x.부여시작}`).join('')
+  );
+
+
+  /* =======================================================
      뉴스레터에 넣을 공시 상품 13개
 
      생명보험협회 13개 상품유형별 각 1개
@@ -2482,10 +2557,14 @@ async function main() {
 
     newsletterSamples,
 
-    newRiders:
-      buildNewRiders(
+    exclusiveRights:
+      attachExclusiveDetails(
+        exclusives,
         records
-      )
+      ),
+
+    exclusiveListUrl:
+      EXCL_LIST_URL
 
   };
 
