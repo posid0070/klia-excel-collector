@@ -2559,11 +2559,11 @@ async function main() {
   );
 
 
-  /* 배타적사용권 부여상품 시트 */
+  /* 배타적사용권 부여상품 시트 (부여 시작일이 대상월인 것만) */
 
   const wsExcl =
     XLSX.utils.json_to_sheet(
-      exclusivesAll.map(x => ({
+      exclusives.map(x => ({
         회사: x.보험회사명,
         신청일: x.신청일,
         상품명: x.상품명,

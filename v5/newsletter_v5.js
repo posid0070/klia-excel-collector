@@ -2431,7 +2431,303 @@ function buildCategoryCountRows(
    뉴스레터 전체 HTML
 ========================================================= */
 
+/* =========================================================
+   뉴스레터 디자인 (포스터형 2단 레이아웃)
+   컬러: 우체국금융개발원 로고 (레드·오렌지·골드 + 차콜)
+========================================================= */
+
+const LOGO_URL =
+  'https://raw.githubusercontent.com/posid0070/klia-excel-collector/main/v5/assets/logo.png';
+
+const C = {
+  red: '#E22A26',
+  redDark: '#B71F1C',
+  orange: '#F5821F',
+  gold: '#FAA619',
+  ink: '#231F20',
+  gray: '#6D6F71',
+  line: '#ECE6E1',
+  bg: '#F4F1EE',
+  tintRed: '#FDEDEC',
+  tintOrange: '#FEF4E8'
+};
+
+const NEW_TAG =
+  `<span style="display:inline-block;font-size:9px;font-weight:800;color:#ffffff;background:${C.red};border-radius:3px;padding:1px 4px;margin-right:4px;vertical-align:1px;">NEW</span>`;
+
+
+function cut(text, max) {
+
+  const s = clean(text);
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+
+}
+
+
+/* 섹션 제목 (영문 라벨 + 국문 제목 + 설명) */
+function sectionTitle(label, title, desc) {
+
+  return `
+    <p style="margin:0;font-size:10px;font-weight:800;letter-spacing:1.5px;color:${C.orange};">${label}</p>
+    <p style="margin:3px 0 0 0;font-size:17px;font-weight:800;color:${C.ink};">${escapeHtml(title)}</p>
+    <table cellpadding="0" cellspacing="0" border="0" role="presentation" style="margin:7px 0 6px 0;"><tr>
+      <td style="width:26px;height:3px;background:${C.red};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:14px;height:3px;background:${C.orange};font-size:0;line-height:0;">&nbsp;</td>
+      <td style="width:8px;height:3px;background:${C.gold};font-size:0;line-height:0;">&nbsp;</td>
+    </tr></table>
+    ${desc ? `<p style="margin:0 0 10px 0;font-size:11px;color:#9A9A9A;line-height:1.6;">${desc}</p>` : ''}`;
+
+}
+
+
+/* 2단 그리드 (모바일에서는 1단) */
+function twoColGrid(cells) {
+
+  const rows = [];
+
+  for (let i = 0; i < cells.length; i += 2) {
+    rows.push(`
+      <tr>
+        <td class="col" width="50%" style="width:50%;padding:6px 6px 6px 0;vertical-align:top;">${cells[i]}</td>
+        <td class="col" width="50%" style="width:50%;padding:6px 0 6px 6px;vertical-align:top;">${cells[i + 1] || ''}</td>
+      </tr>`);
+  }
+
+  return `<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation">${rows.join('')}</table>`;
+
+}
+
+
+/* 카드 틀 */
+function cardBox(inner, accent = C.red) {
+
+  return `
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"
+      style="background:#ffffff;border:1px solid ${C.line};border-top:3px solid ${accent};border-radius:8px;">
+      <tr><td style="padding:13px 15px 12px 15px;">${inner}</td></tr>
+    </table>`;
+
+}
+
+
+/* 상품유형별 신상품 카드 (축약형) */
+function compactProductCard(item) {
+
+  const variants = clean(item.상품형태 || '')
+    .split('|').map(clean).filter(Boolean).slice(0, 3);
+
+  const saving = ['연금', '저축', '교육'].includes(clean(item.카테고리));
+
+  const benefit = !saving && clean(item.급부명칭)
+    ? `<p style="margin:8px 0 0 0;font-size:11.5px;line-height:1.6;color:#444444;">
+         <b style="color:${C.redDark};">주계약</b> ${escapeHtml(cut(item.급부명칭, 30))}${clean(item.지급금액) ? ` · ${escapeHtml(cut(item.지급금액, 40))}` : ''}
+         ${clean(item.지급사유) ? `<br><span style="color:#8A8A8A;">${escapeHtml(cut(item.지급사유, 70))}</span>` : ''}
+       </p>`
+    : '';
+
+  const riders = (item.주요특약 || []).slice(0, 3);
+
+  const riderHtml = riders.length
+    ? `<p style="margin:7px 0 0 0;font-size:11.5px;line-height:1.7;color:#444444;">
+         <b style="color:${C.redDark};">주요 특약</b><br>
+         ${riders.map(r => `${r.신규 ? NEW_TAG : '· '}${escapeHtml(cut(r.특약명, 36))}`).join('<br>')}
+       </p>`
+    : '';
+
+  return cardBox(`
+    <span style="display:inline-block;font-size:10px;font-weight:800;color:${C.redDark};background:${C.tintRed};border-radius:999px;padding:2px 8px;">${escapeHtml(item.카테고리)}</span>
+    <span style="font-size:11px;font-weight:700;color:${C.gray};margin-left:4px;">${escapeHtml(item.보험회사명 || '')}</span>
+    <p style="margin:7px 0 0 0;font-size:13.5px;font-weight:800;line-height:1.45;color:${C.ink};">${escapeHtml(item.정리상품명 || item.상품명 || '')}</p>
+    ${variants.length ? `<p style="margin:4px 0 0 0;font-size:10.5px;color:#A0806E;">${variants.map(escapeHtml).join(' · ')}</p>` : ''}
+    ${benefit}
+    ${riderHtml}
+  `);
+
+}
+
+
+/* 배타적 사용권 카드 */
+function compactExclusiveCard(items, listUrl) {
+
+  if (!items.length) {
+    return cardBox(`
+      ${sectionTitle('EXCLUSIVE RIGHT', '이달 배타적 사용권 획득', '')}
+      <p style="margin:0;font-size:12px;color:#888888;">이달 부여된 배타적 사용권이 없습니다.</p>`, C.orange);
+  }
+
+  const list = items.map(r => `
+    <p style="margin:0 0 11px 0;font-size:12px;line-height:1.6;color:#444444;">
+      ${NEW_TAG}<b style="color:${C.ink};">${escapeHtml(r.상품명)}</b><br>
+      <span style="color:${C.gray};font-size:11px;">${escapeHtml(r.보험회사명)} · ${escapeHtml(r.부여기간)}</span>
+      ${r.기사요약 ? `<br><span style="font-size:11.5px;color:#555555;">${escapeHtml(cut(r.기사요약, 150))}</span>${r.기사URL ? ` <a href="${escapeHtml(r.기사URL)}" target="_blank" style="font-size:11px;color:${C.orange};">원문</a>` : ''}` : ''}
+    </p>`).join('');
+
+  return cardBox(`
+    ${sectionTitle('EXCLUSIVE RIGHT', '이달 배타적 사용권 획득',
+      `생명보험협회 신상품심의위원회가 이달 부여한 상품·특약 (${items.length}건)${listUrl ? ` · <a href="${escapeHtml(listUrl)}" target="_blank" style="color:${C.orange};">협회 목록</a>` : ''}`)}
+    ${list}`, C.orange);
+
+}
+
+
+/* 보험신보 신상품 5선 카드 */
+function compactNewsCard(articles) {
+
+  const list = articles.map((a, i) => {
+    const summary = summarizeArticle(a.body);
+    return `
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="margin:0 0 10px 0;"><tr>
+        <td style="width:24px;vertical-align:top;font-size:13px;font-weight:800;color:${C.gold};">${String(i + 1).padStart(2, '0')}</td>
+        <td style="vertical-align:top;font-size:12px;line-height:1.6;color:#444444;">
+          <a href="${escapeHtml(a.url)}" target="_blank" style="color:${C.ink};font-weight:700;text-decoration:none;">${escapeHtml(a.title)}</a>
+          <span style="color:#AAAAAA;font-size:10.5px;"> ${escapeHtml(a.articleDate)}</span>
+          ${summary ? `<br><span style="font-size:11.5px;color:#666666;">${escapeHtml(cut(summary, 120))}</span>` : ''}
+        </td>
+      </tr></table>`;
+  }).join('');
+
+  return cardBox(`
+    ${sectionTitle('NEWS PICK', '보험신보 신상품 5선', '제목을 누르면 기사 원문으로 이동합니다.')}
+    ${list}`, C.gold);
+
+}
+
+
 function buildHtml(
+  meta,
+  articles
+) {
+
+  const [year, month] = TARGET_MONTH.split('-');
+  const monthNumber = Number(month);
+
+  const samples =
+    (meta.newsletterSamples || [])
+      .filter(item =>
+        Number(meta.categoryProductCounts?.[clean(item.카테고리)] || 0) > 0
+      );
+
+  const exclusives = meta.exclusiveRights || [];
+
+  const categoryChips =
+    CATEGORY_ORDER
+      .map(c => [c, Number(meta.categoryProductCounts?.[c] || 0)])
+      .filter(([, n]) => n > 0)
+      .map(([c, n]) => `<span style="display:inline-block;font-size:11px;color:${C.ink};background:#ffffff;border:1px solid ${C.line};border-radius:999px;padding:3px 9px;margin:0 4px 6px 0;">${escapeHtml(c)} <b style="color:${C.red};">${n}</b></span>`)
+      .join('');
+
+  const kpi = (label, value, color) => `
+    <td class="kpi" width="33%" style="width:33%;padding:0 4px;vertical-align:top;">
+      <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background:#ffffff;border:1px solid ${C.line};border-radius:8px;">
+        <tr><td style="padding:11px 12px;">
+          <p style="margin:0;font-size:10.5px;color:${C.gray};">${label}</p>
+          <p style="margin:2px 0 0 0;font-size:21px;font-weight:800;color:${color};">${value}</p>
+        </td></tr>
+      </table>
+    </td>`;
+
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+body, table, td, p, div, span, a { font-family: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", Arial, sans-serif !important; }
+@media only screen and (max-width: 640px) {
+  .col, .kpi { display:block !important; width:100% !important; padding:6px 0 !important; }
+  .wrap { padding:16px 14px !important; }
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background:${C.bg};">
+
+<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="background:${C.bg};">
+<tr><td align="center" style="padding:24px 10px;">
+
+<table width="760" cellpadding="0" cellspacing="0" border="0" role="presentation"
+  style="width:100%;max-width:760px;background:${C.bg};border-collapse:collapse;">
+
+<!-- LOGO BAR -->
+<tr><td style="background:#ffffff;padding:16px 24px;border-radius:10px 10px 0 0;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
+    <td style="vertical-align:middle;"><img src="${LOGO_URL}" alt="우체국금융개발원" height="42" style="display:block;height:42px;width:auto;border:0;"></td>
+    <td style="vertical-align:middle;text-align:right;font-size:11px;color:${C.gray};line-height:1.6;">
+      <b style="color:${C.ink};letter-spacing:1px;">PRODUCT TREND BRIEF</b><br>${year}. ${month}
+    </td>
+  </tr></table>
+</td></tr>
+
+<!-- HERO -->
+<tr><td style="background:${C.ink};padding:26px 24px 22px 24px;">
+  <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;color:${C.gold};">MONTHLY REPORT</p>
+  <p style="margin:8px 0 0 0;font-size:25px;font-weight:800;line-height:1.35;color:#ffffff;">${monthNumber}월 민영 생명보험사 신상품 동향</p>
+  <p style="margin:6px 0 0 0;font-size:12.5px;color:#CFC8C3;">생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프</p>
+</td></tr>
+<tr><td style="font-size:0;line-height:0;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
+    <td width="50%" style="height:5px;background:${C.red};"></td>
+    <td width="30%" style="height:5px;background:${C.orange};"></td>
+    <td width="20%" style="height:5px;background:${C.gold};"></td>
+  </tr></table>
+</td></tr>
+
+<!-- KPI -->
+<tr><td class="wrap" style="padding:18px 20px 6px 20px;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
+    ${kpi('판매개시 상품', `${meta.productCount}<span style="font-size:12px;">건</span>`, C.red)}
+    ${kpi('급부 항목', `${meta.benefitCount}<span style="font-size:12px;">건</span>`, C.orange)}
+    ${kpi('배타적 사용권 획득', `${exclusives.length}<span style="font-size:12px;">건</span>`, C.redDark)}
+  </tr></table>
+  <p style="margin:12px 4px 0 4px;">${categoryChips}</p>
+  <p style="margin:0 4px;font-size:10.5px;color:#A5A5A5;">${monthNumber}월 생명보험협회 판매일자 기준 · 보험기간·급부별 여러 행은 상품 1건으로 집계</p>
+</td></tr>
+
+<!-- PRODUCTS -->
+<tr><td class="wrap" style="padding:18px 20px 6px 20px;">
+  ${sectionTitle('KLIA DISCLOSURE', '상품유형별 신상품', '생명보험협회 판매상품이 확인된 상품유형별로 1개 상품을 선정했습니다. 배타적 사용권 특약은 NEW로 표시됩니다.')}
+  ${twoColGrid(samples.map(compactProductCard))}
+</td></tr>
+
+<!-- EXCLUSIVE + NEWS -->
+<tr><td class="wrap" style="padding:12px 20px 6px 20px;">
+  ${twoColGrid([
+    compactExclusiveCard(exclusives, meta.exclusiveListUrl),
+    compactNewsCard(articles)
+  ])}
+</td></tr>
+
+<!-- GUIDE -->
+<tr><td class="wrap" style="padding:14px 24px 20px 24px;">
+  <p style="margin:0;font-size:10.5px;line-height:1.7;color:#999999;">
+    본 자료는 생명보험협회 상품공시·배타적사용권 공시 및 보험신보 공개자료를 기반으로 작성한 참고자료이며,
+    실제 상품내용은 각 보험사의 상품요약서·약관 및 공시자료를 확인하시기 바랍니다.
+  </p>
+</td></tr>
+
+<!-- FOOTER -->
+<tr><td style="background:${C.ink};padding:16px 24px;border-radius:0 0 10px 10px;">
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
+    <td style="font-size:11px;color:#BDB6B1;line-height:1.6;">우체국금융개발원 · 민영보험사 상품동향 조사자료</td>
+    <td style="text-align:right;font-size:10px;letter-spacing:1px;color:${C.gold};font-weight:700;">POSID</td>
+  </tr></table>
+</td></tr>
+
+</table>
+</td></tr>
+</table>
+
+</body>
+</html>`;
+
+}
+
+
+/* =========================================================
+   이전 디자인 (미사용, 참고용)
+========================================================= */
+
+function buildHtmlLegacy(
   meta,
   articles
 ) {
@@ -2463,38 +2759,9 @@ function buildHtml(
       );
 
 
-  /*
-    배타적 사용권 NEW 항목을 같은 상품유형 카드 바로 뒤에 추가
-    (상품유형을 못 찾으면 맨 뒤에 추가)
-  */
-
-  const mergedSamples =
-    [...filteredDisclosureSamples];
-
-  for (const x of (meta.exclusiveRights || [])) {
-
-    const card = exclusiveToCard(x);
-
-    let pos = -1;
-
-    mergedSamples.forEach((s, i) => {
-      if (clean(s.카테고리) === clean(card.카테고리)) {
-        pos = i;
-      }
-    });
-
-    if (pos >= 0) {
-      mergedSamples.splice(pos + 1, 0, card);
-    } else {
-      mergedSamples.push(card);
-    }
-
-  }
-
-
   const disclosureCards =
     buildDisclosureCards(
-      mergedSamples
+      filteredDisclosureSamples
     );
 
 
