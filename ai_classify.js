@@ -875,8 +875,13 @@ async function getInsweekCards(
 
     raw =
       await page
+        /*
+         * 본문 기사목록(article#section-list)만 읽는다.
+         * 전체 페이지에서 찾으면 우측/상단 롤링뉴스(매 페이지 동일 24건)가
+         * 섞여 실제 신상품 기사가 0건이 되는 문제가 있었다.
+         */
         .locator(
-          'a[href*="articleView.html"]'
+          'article#section-list a[href*="articleView.html"]'
         )
         .evaluateAll(
           nodes => {

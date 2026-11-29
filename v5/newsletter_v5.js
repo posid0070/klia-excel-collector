@@ -1950,6 +1950,48 @@ function buildDisclosureCards(
    보험신보 카드
 ========================================================= */
 
+/* =========================================================
+   보험신보 기사 본문 → 상품내용 1~2문장 요약
+   (기사 리드문이 대개 상품 소개이므로 앞 1~2문장 사용)
+========================================================= */
+
+function summarizeArticle(
+  body
+) {
+
+  let text =
+    String(body || '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s\S]*?\[보험신보[^\]]*\]\s*/, '')
+      .replace(/[^\s]+@[^\s]+/g, '')
+      .trim();
+
+  const sentences =
+    (text.match(/[\s\S]+?(?:다|요|음)\.(?=\s|$)/g) || [])
+      .map(s => s.trim())
+      .filter(s => s.length >= 15);
+
+  if (!sentences.length) {
+    return '';
+  }
+
+  let summary =
+    sentences[0];
+
+  if (
+    sentences[1] &&
+    (summary + ' ' + sentences[1]).length <= 220
+  ) {
+    summary += ' ' + sentences[1];
+  }
+
+  return summary.length > 240
+    ? summary.slice(0, 237) + '…'
+    : summary;
+
+}
+
+
 function buildNewsCards(
   articles
 ) {
@@ -2021,6 +2063,16 @@ function buildNewsCards(
               ${escapeHtml(article.title)}
             </a>
           </p>
+
+          ${summarizeArticle(article.body) ? `
+          <p style="
+            margin:0 0 9px 0;
+            font-size:13px;
+            color:#555555;
+            line-height:1.65;
+          ">
+            ${escapeHtml(summarizeArticle(article.body))}
+          </p>` : ''}
 
 
           <p style="
