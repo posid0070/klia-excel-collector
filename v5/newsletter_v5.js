@@ -976,6 +976,117 @@ async function goToActualPaginationHref(
 ========================================================= */
 
 /* =========================================================
+   보험신보 신상품 기사 수집 (기사번호 역순 조회)
+
+   해외 서버(GitHub)에서는 섹션 목록·검색 페이지가 '전체' 목록으로
+   바뀌어 오지만, 기사 본문 페이지는 정상 응답한다.
+   RSS 최신 기사번호부터 거꾸로 기사 페이지를 열어
+   meta article:section1 = '신상품' 이고 대상월에 게재된 기사만 모은다.
+========================================================= */
+
+async function collectInsweekByIdxno() {
+
+  const rss =
+    await (
+      await fetch(
+        'https://www.insweek.co.kr/rss/allArticle.xml',
+        { headers: { 'user-agent': 'Mozilla/5.0' } }
+      )
+    ).text();
+
+  const ids =
+    [...rss.matchAll(/idxno=(\d+)/g)].map(m => Number(m[1]));
+
+  if (!ids.length) {
+    throw new Error('RSS에서 기사번호를 찾지 못했습니다.');
+  }
+
+  const monthStart = `${TARGET_MONTH}-01`;
+  const results = [];
+  let idx = Math.max(...ids);
+  let olderStreak = 0;
+  let failStreak = 0;
+  let checked = 0;
+  const BATCH = 6;
+  const MAX_CHECK = 2500;
+
+  const meta = (html, prop) =>
+    (
+      html.match(
+        new RegExp(`<meta[^>]+property="${prop}"[^>]+content="([^"]*)"`)
+      ) || []
+    )[1] || '';
+
+  while (idx > 0 && olderStreak < 40 && checked < MAX_CHECK) {
+
+    const batchIds =
+      Array.from({ length: BATCH }, (_, i) => idx - i).filter(n => n > 0);
+
+    idx -= BATCH;
+    checked += batchIds.length;
+
+    const pages =
+      await Promise.all(
+        batchIds.map(async n => {
+          const url = `https://www.insweek.co.kr/news/articleView.html?idxno=${n}`;
+          try {
+            const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' } });
+            if (!res.ok) return { n, url, html: '' };
+            return { n, url, html: await res.text() };
+          } catch {
+            return { n, url, html: '' };
+          }
+        })
+      );
+
+    for (const pg of pages) {
+
+      const published = meta(pg.html, 'article:published_time').slice(0, 10);
+
+      if (!published) {
+        failStreak += 1;
+        continue;
+      }
+
+      failStreak = 0;
+
+      if (published < monthStart) {
+        olderStreak += 1;
+        continue;
+      }
+
+      olderStreak = 0;
+
+      if (
+        published.startsWith(`${TARGET_MONTH}-`) &&
+        meta(pg.html, 'article:section1') === '신상품'
+      ) {
+        results.push({
+          title: decodeHtmlEntities(meta(pg.html, 'og:title')).replace(/\s*-\s*보험신보\s*$/, '').trim(),
+          url: pg.url,
+          articleDate: published
+        });
+      }
+    }
+
+    if (failStreak >= 60) {
+      throw new Error('기사 페이지를 연속으로 열지 못했습니다.');
+    }
+  }
+
+  console.log(
+    `보험신보 기사번호 조회: ${checked}건 확인 → 대상월 신상품 섹션 기사 ${results.length}건`
+  );
+
+  for (const a of results) {
+    console.log(`${a.articleDate} | ${a.title}`);
+  }
+
+  return results;
+}
+
+
+/* =========================================================
    보험신보 RSS 대체 수집 (최근 50건, 전체 섹션)
 ========================================================= */
 
@@ -1727,6 +1838,35 @@ async function enrichArticles(
    생명보험 기사 필터
 ========================================================= */
 
+const NEW_PRODUCT_TITLE_RE =
+  /출시|선보|신상품|새\s?상품|신규\s?상품|론칭|런칭|판매\s?개시|배타적\s?사용권|개정|리뉴얼|업그레이드|새롭게|첫\s?선/;
+
+// 따옴표 안 상품명: ‘100세까지 암케어보험’, "○○연금" 등
+const PRODUCT_NAME_TITLE_RE =
+  /[‘'“"][^‘'“"’”]{2,40}(보험|연금|플랜|케어)[^‘'“"’”]{0,10}[’'”"]/;
+
+const NON_PRODUCT_TITLE_RE =
+  /수상|표창|시상|사회공헌|봉사|기부|후원|결의|인사|임원|CEO|대표이사|실적|순이익|당기순|콜옵션|자본|신종자본|채권|소송|제재|과징금|결산|캠페인|협약식|MOU/;
+
+function isNewProductArticle(title) {
+
+  const t =
+    String(title || '');
+
+  if (
+    NON_PRODUCT_TITLE_RE.test(t)
+  ) {
+    return false;
+  }
+
+  return (
+    NEW_PRODUCT_TITLE_RE.test(t) ||
+    PRODUCT_NAME_TITLE_RE.test(t)
+  );
+
+}
+
+
 function filterLifeInsuranceArticles(
   articles
 ) {
@@ -1803,6 +1943,22 @@ function filterLifeInsuranceArticles(
         }
 
 
+        /*
+          신상품 기사만: 제목에 출시·개정 표현이나 ‘○○보험’ 상품명이 있어야 하고,
+          수상·사회공헌·실적 등 일반 뉴스는 제외
+        */
+
+        if (
+          !isNewProductArticle(
+            title
+          )
+        ) {
+
+          return false;
+
+        }
+
+
         return true;
 
       }
@@ -1810,7 +1966,7 @@ function filterLifeInsuranceArticles(
 
 
   console.log(
-    `보험신보 생명보험 기사 필터 후: ${results.length}건`
+    `보험신보 생명보험 신상품 기사 필터 후: ${results.length}건`
   );
 
 
@@ -3620,8 +3776,16 @@ async function main() {
           `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
         );
 
-        list =
-          await collectInsweekRss();
+        try {
+          list =
+            await collectInsweekByIdxno();
+        } catch (idxError) {
+          console.warn(
+            `보험신보 기사번호 조회 실패 → RSS로 대체: ${idxError.message}`
+          );
+          list =
+            await collectInsweekRss();
+        }
 
       }
 
