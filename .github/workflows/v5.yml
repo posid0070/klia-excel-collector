@@ -12,9 +12,15 @@ on:
         required: true
         default: false
         type: boolean
+      report_type:
+        description: '보고 구분 (mid=중간, final=최종)'
+        required: true
+        default: final
+        type: choice
+        options: [mid, final]
 
   schedule:
-    - cron: '0 22 * * *'
+    - cron: '5 15 * * *'   # 한국시간 00:05 (GitHub 지연 대비 하루 여유)
 
 jobs:
   v5:
@@ -28,7 +34,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$(TZ=Asia/Seoul date +%d)" = "01" ]; then
+          elif [ "$(TZ=Asia/Seoul date +%d)" = "01" ] || [ "$(TZ=Asia/Seoul date +%d)" = "15" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -60,9 +66,17 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "month=${{ inputs.target_month }}" >> "$GITHUB_OUTPUT"
             echo "send_mail=${{ inputs.send_mail }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "month=$(TZ=Asia/Seoul date -d '1 month ago' +%Y-%m)" >> "$GITHUB_OUTPUT"
+            echo "report_type=${{ inputs.report_type }}" >> "$GITHUB_OUTPUT"
+          elif [ "$(TZ=Asia/Seoul date +%d)" = "15" ]; then
+            # 15일: 당월 중간보고
+            echo "month=$(TZ=Asia/Seoul date +%Y-%m)" >> "$GITHUB_OUTPUT"
             echo "send_mail=true" >> "$GITHUB_OUTPUT"
+            echo "report_type=mid" >> "$GITHUB_OUTPUT"
+          else
+            # 1일: 전월 최종보고 (15일 기준으로 계산해 월말 오차 방지)
+            echo "month=$(TZ=Asia/Seoul date -d "$(TZ=Asia/Seoul date +%Y-%m-15) -1 month" +%Y-%m)" >> "$GITHUB_OUTPUT"
+            echo "send_mail=true" >> "$GITHUB_OUTPUT"
+            echo "report_type=final" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Download 13 KLIA Excel files
@@ -86,12 +100,13 @@ jobs:
           V5_MAIL_URL: ${{ secrets.V5_MAIL_URL }}
           V5_MAIL_SECRET: ${{ secrets.V5_MAIL_SECRET }}
           SEND_MAIL: ${{ steps.target.outputs.send_mail }}
+          REPORT_TYPE: ${{ steps.target.outputs.report_type }}
         run: node v5/newsletter_v5.js
 
       - name: Upload V5 artifact
         if: steps.schedule_check.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: v5-${{ steps.target.outputs.month }}
+          name: v5-${{ steps.target.outputs.month }}-${{ steps.target.outputs.report_type }}
           path: |
             output/*

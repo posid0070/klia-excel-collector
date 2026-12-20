@@ -18,6 +18,13 @@ const SEND_MAIL =
     process.env.SEND_MAIL || 'false'
   ).toLowerCase() === 'true';
 
+// mid: 15일 중간보고(당월 1일~실행일), final: 1일 최종보고(전월 전체)
+const REPORT_TYPE =
+  String(process.env.REPORT_TYPE || 'final').trim().toLowerCase() === 'mid'
+    ? 'mid'
+    : 'final';
+const REPORT_LABEL = REPORT_TYPE === 'mid' ? ' (중간보고)' : '';
+
 
 if (!/^\d{4}-\d{2}$/.test(TARGET_MONTH)) {
   throw new Error(
@@ -2887,7 +2894,7 @@ body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Varia
     ${kpi('배타적 사용권 획득', `${exclusives.length}<span style="font-size:12px;">건</span>`, C.redDark)}
   </tr></table>
   <p style="margin:12px 4px 0 4px;">${categoryChips}</p>
-  <p style="margin:0 4px;font-size:10.5px;color:#A5A5A5;">${monthNumber}월 생명보험협회 판매일자 기준 · 보험기간·급부별 여러 행은 상품 1건으로 집계</p>
+  <p style="margin:0 4px;font-size:10.5px;color:#A5A5A5;">${monthNumber}월 생명보험협회 판매일자 기준${REPORT_LABEL} · 보험기간·급부별 여러 행은 상품 1건으로 집계</p>
 </td></tr>
 
 <!-- PRODUCTS -->
@@ -3128,7 +3135,7 @@ ${year}. ${month}
   color:#ffffff;
 ">
 
-${monthNumber}월 민영사 신상품 동향
+${monthNumber}월 민영사 신상품 동향${REPORT_LABEL}
 
 </h1>
 
@@ -3464,7 +3471,7 @@ async function sendMail(
               TARGET_MONTH,
 
             subject:
-              `${monthNumber}월 민영사 신상품 동향`,
+              `[${REPORT_TYPE === 'mid' ? '중간' : '최종'}] ${monthNumber}월 민영사 신상품 동향`,
 
             htmlBody:
               html,
