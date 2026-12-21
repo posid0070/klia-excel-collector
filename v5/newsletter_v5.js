@@ -984,6 +984,9 @@ async function goToActualPaginationHref(
    meta article:section1 = '신상품' 이고 대상월에 게재된 기사만 모은다.
 ========================================================= */
 
+const LAUNCH_EXCLUDE_RE =
+  /앱|어플|애플리케이션|플랫폼|서비스|캠페인|이벤트|굿즈|카드|펀드|ETF|챗봇|AI\s?에이전트|시스템|솔루션/;
+
 async function collectInsweekByIdxno() {
 
   const rss =
@@ -1057,14 +1060,24 @@ async function collectInsweekByIdxno() {
 
       olderStreak = 0;
 
-      if (
-        published.startsWith(`${TARGET_MONTH}-`) &&
-        meta(pg.html, 'article:section1') === '신상품'
-      ) {
+      if (!published.startsWith(`${TARGET_MONTH}-`)) continue;
+
+      const title =
+        decodeHtmlEntities(meta(pg.html, 'og:title')).replace(/\s*-\s*보험신보\s*$/, '').trim();
+
+      const inSection =
+        meta(pg.html, 'article:section1') === '신상품';
+
+      // 다른 코너라도 제목에 '출시'가 있으면 포함 (앱·서비스 등 비상품 출시는 제외)
+      const launchTitle =
+        /출시/.test(title) && !LAUNCH_EXCLUDE_RE.test(title);
+
+      if (inSection || launchTitle) {
         results.push({
-          title: decodeHtmlEntities(meta(pg.html, 'og:title')).replace(/\s*-\s*보험신보\s*$/, '').trim(),
+          title,
           url: pg.url,
-          articleDate: published
+          articleDate: published,
+          source: inSection ? '신상품코너' : '제목출시'
         });
       }
     }
@@ -1079,7 +1092,7 @@ async function collectInsweekByIdxno() {
   );
 
   for (const a of results) {
-    console.log(`${a.articleDate} | ${a.title}`);
+    console.log(`${a.articleDate} | [${a.source}] ${a.title}`);
   }
 
   return results;
