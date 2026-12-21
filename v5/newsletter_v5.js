@@ -2955,8 +2955,8 @@ function compactNewsCard(articles) {
   }).join('');
 
   return cardBox(`
-    ${sectionTitle('NEWS PICK', '보험신보 신상품 5선', '제목을 누르면 기사 원문으로 이동합니다.')}
-    ${list || `<p style="margin:0;font-size:12px;color:#888888;">이번 발송에서는 보험신보 신상품 기사 목록을 불러오지 못했습니다.</p>`}`, C.gold);
+    ${sectionTitle('NEWS PICK', articles.length >= 5 ? '보험신보 신상품 5선' : '보험신보 신상품 기사', '제목을 누르면 기사 원문으로 이동합니다.')}
+    ${list || `<p style="margin:0;font-size:12px;line-height:1.7;color:#888888;">이번 조사기간에는 보험신보 <b>신상품</b> 코너에 생명보험사 신상품 기사가 없습니다. 생명보험 신상품 현황은 위 생명보험협회 공시 기준 내용을 참고해 주세요.<br><a href="${INSWEEK_URL}" target="_blank" style="color:${C.ink};font-weight:700;">보험신보 신상품 코너 바로가기 →</a></p>`}`, C.gold);
 
 }
 
@@ -3020,7 +3020,10 @@ body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Varia
 <!-- LOGO BAR -->
 <tr><td style="background:#ffffff;padding:16px 24px;border-radius:10px 10px 0 0;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
-    <td style="vertical-align:middle;"><img src="${LOGO_URL}" alt="우체국금융개발원" height="42" style="display:block;height:42px;width:auto;border:0;"></td>
+    <td style="vertical-align:middle;font-size:17px;font-weight:800;color:${C.ink};letter-spacing:-0.3px;">
+      <!-- 외부 이미지 차단 메일함에서도 보이도록 로고를 글자로 표시 -->
+      <span style="color:${C.red};">●</span> 우체국금융개발원
+    </td>
     <td style="vertical-align:middle;text-align:right;font-size:11px;color:${C.gray};line-height:1.6;">
       <b style="color:${C.ink};letter-spacing:1px;">PRODUCT TREND BRIEF</b><br>${year}. ${month}
     </td>
@@ -3029,9 +3032,14 @@ body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Varia
 
 <!-- HERO -->
 <tr><td style="background:${C.ink};padding:0;">
-  <!-- 제목은 HSHwalgongGulim 글꼴 이미지 (v5/make_title_images.js로 생성) -->
-  <img src="${TITLE_IMG_URL(month)}" alt="MONTHLY REPORT · ${monthNumber}월 민영 생명보험사 신상품 동향 · 생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프"
-    width="760" style="display:block;width:100%;max-width:760px;height:auto;border:0;color:#ffffff;font-size:20px;font-weight:800;">
+  <!-- 외부 이미지 차단 메일함에서도 보이도록 제목을 HTML 글자로 표시 -->
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
+    <td style="padding:26px 28px 24px 28px;">
+      <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:2px;color:#FFB48A;">MONTHLY REPORT</p>
+      <p style="margin:8px 0 0 0;font-size:26px;font-weight:800;line-height:1.35;color:#ffffff;letter-spacing:-0.5px;">${monthNumber}월 민영 생명보험사 신상품 동향${REPORT_LABEL}</p>
+      <p style="margin:8px 0 0 0;font-size:12px;line-height:1.6;color:#C9D1DA;">생명보험협회 상품공시 · 배타적 사용권 · 보험신보 기사 기반 월간 브리프</p>
+    </td>
+  </tr></table>
 </td></tr>
 <tr><td style="font-size:0;line-height:0;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
