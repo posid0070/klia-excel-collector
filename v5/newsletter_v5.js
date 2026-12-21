@@ -1088,7 +1088,7 @@ async function collectInsweekByIdxno() {
   }
 
   console.log(
-    `보험신보 기사번호 조회: ${checked}건 확인 → 대상월 신상품 섹션 기사 ${results.length}건`
+    `보험신보 기사번호 조회: ${checked}건 확인 → 대상월 수집 기사 ${results.length}건 (신상품 코너 + 제목 '출시')`
   );
 
   for (const a of results) {
@@ -3771,41 +3771,50 @@ async function main() {
 
     let list = [];
 
+    /*
+      1순위: 기사번호 역순 조회 ('신상품' 코너 + 제목 '출시' 기사)
+      2순위: 신상품 코너 목록 직접 수집 → 기존 방식 → RSS
+    */
     try {
 
       list =
-        await collectInsweekListDirect(
-          browser
-        );
+        await collectInsweekByIdxno();
 
-    } catch (directError) {
+    } catch (idxError) {
 
       console.warn(
-        `보험신보 직접 수집 실패 → 기존 방식 시도: ${directError.message}`
+        `보험신보 기사번호 조회 실패 → 코너 목록 수집: ${idxError.message}`
       );
 
       try {
 
         list =
-          await collectInsweekList(
+          await collectInsweekListDirect(
             browser
           );
 
-      } catch (error) {
+      } catch (directError) {
 
         console.warn(
-          `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
+          `보험신보 직접 수집 실패 → 기존 방식 시도: ${directError.message}`
         );
 
         try {
+
           list =
-            await collectInsweekByIdxno();
-        } catch (idxError) {
+            await collectInsweekList(
+              browser
+            );
+
+        } catch (error) {
+
           console.warn(
-            `보험신보 기사번호 조회 실패 → RSS로 대체: ${idxError.message}`
+            `보험신보 목록 수집 실패 → RSS로 대체: ${error.message}`
           );
+
           list =
             await collectInsweekRss();
+
         }
 
       }
