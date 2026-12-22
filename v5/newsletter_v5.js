@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
-const { extractFeatures, matchProducts } = require('./article_summary');
+const { extractFeatures, matchProducts, cleanBody } = require('./article_summary');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT, 'output');
@@ -2054,14 +2054,16 @@ function addArticleSheet(articles, lifeSet) {
       주요특징2: f[1] || '',
       주요특징3: f[2] || '',
       '매칭 공시상품': hits.map(h => h.name).join(' / '),
-      기사URL: a.url || ''
+      기사URL: a.url || '',
+      // 엑셀 셀 최대 32,767자
+      '기사 본문': cleanBody(a.body || '').slice(0, 32000)
     };
   });
 
   const wsArt = XLSX.utils.json_to_sheet(sheetRows);
   wsArt['!cols'] = [
     { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 50 }, { wch: 34 },
-    { wch: 60 }, { wch: 60 }, { wch: 60 }, { wch: 40 }, { wch: 62 }
+    { wch: 60 }, { wch: 60 }, { wch: 60 }, { wch: 40 }, { wch: 62 }, { wch: 120 }
   ];
   const name = '보험신보 신상품 기사';
   if (wb.SheetNames.includes(name)) {
