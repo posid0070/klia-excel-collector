@@ -47,7 +47,7 @@ function toReportStyle(s) {
   t = t.replace(/\s*것이 특징이다$/, '|FEAT');
   if (t.endsWith('|FEAT')) {
     t = t.slice(0, -5);
-    t = t.replace(/더한$/, '더함').replace(/하는$/, '').replace(/수 있도록 한$/, '수 있도록 설계').replace(/(한|된)$/, '')
+    t = t.replace(/더한$/, '더함').replace(/하는$/, '').replace(/(\S+)할 수 있도록 한$/, '$1 가능').replace(/수 있도록 한$/, '수 있도록 설계').replace(/(한|된)$/, '')
          .replace(/낮춘$/, '낮춤').replace(/넓힌$/, '넓힘').replace(/높인$/, '높임')
          .replace(/늘린$/, '늘림').replace(/담은$/, '담음').replace(/묶은$/, '결합')
          .replace(/있는$/, '있음').replace(/(는|은|인)$/, '');
@@ -113,6 +113,12 @@ function leadDefinition(sentences, productName) {
 
 const KEY_ORDER = ['전환', '특징', '최초', '유일', '가입할 수', '가입이 가능', '체증', '보너스', '면제', '선택', '확대', '강화'];
 
+function similar(a, b) {
+  const wa = new Set(a.split(/\s+/)), wb = new Set(b.split(/\s+/));
+  let n = 0; for (const w of wa) if (wb.has(w)) n++;
+  return n / Math.min(wa.size, wb.size) >= 0.4;
+}
+
 function extractFeatures(title, body) {
   const titleName = (cleanText(title).match(/[‘'"“]([^’'"”]+)[’'"”]/) || [])[1] || '';
   const all = splitSentences(cleanBody(body));
@@ -130,12 +136,12 @@ function extractFeatures(title, body) {
 
   for (const k of KEY_ORDER) {
     if (bullets.length >= 3) break;
-    const hit = rest.find(x => x.s.includes(k) && !used.has(x.i));
+    const hit = rest.find(x => x.s.includes(k) && !used.has(x.i) && !bullets.some(b => similar(b, x.s)));
     if (hit) { bullets.push(toReportStyle(hit.s)); used.add(hit.i); }
   }
   for (const x of rest) {           // 그래도 모자라면 앞 문장부터
     if (bullets.length >= 3) break;
-    if (!used.has(x.i)) { bullets.push(toReportStyle(x.s)); used.add(x.i); }
+    if (!used.has(x.i) && !bullets.some(b => similar(b, x.s))) { bullets.push(toReportStyle(x.s)); used.add(x.i); }
   }
 
   return {
