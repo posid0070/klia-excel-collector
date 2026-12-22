@@ -97,6 +97,8 @@ jobs:
         if: steps.schedule_check.outputs.run == 'true'
         env:
           TARGET_MONTH: ${{ steps.target.outputs.month }}
+          UPLOAD_URL: ${{ secrets.UPLOAD_URL }}
+          UPLOAD_SECRET: ${{ secrets.UPLOAD_SECRET }}
           V5_MAIL_URL: ${{ secrets.V5_MAIL_URL }}
           V5_MAIL_SECRET: ${{ secrets.V5_MAIL_SECRET }}
           SEND_MAIL: ${{ steps.target.outputs.send_mail }}

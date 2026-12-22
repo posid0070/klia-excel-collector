@@ -1,6 +1,8 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const XLSX = require('xlsx');
+const { extractFeatures, matchProducts } = require('./article_summary');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT, 'output');
@@ -2008,6 +2010,123 @@ function filterLifeInsuranceArticles(
    21~말일 : 2건
 ========================================================= */
 
+
+/* =========================================================
+   보험신보 신상품 기사 → 엑셀 정리
+   - '보험신보 신상품 기사' 시트: 대상월 수집 기사 전부
+   - '통합본' 시트: 기사와 매칭된 상품 행에 '기사 주요특징', '관련 기사' 열 추가
+========================================================= */
+
+function addArticleSheet(articles, lifeSet) {
+
+  if (!fs.existsSync(EXCEL_FILE)) {
+    console.warn(`엑셀 없음, 기사 시트 건너뜀: ${EXCEL_FILE}`);
+    return false;
+  }
+
+  const wb = XLSX.readFile(EXCEL_FILE);
+  const ws = wb.Sheets['통합본'];
+  const rows = ws ? XLSX.utils.sheet_to_json(ws, { defval: '' }) : [];
+
+  const keys = [];
+  const seen = new Set();
+  for (const r of rows) {
+    const name = String(r['정리상품명'] || r['상품명'] || '').split('_')[0].trim();
+    const k = `${r['보험회사명']}|${name}`;
+    if (!seen.has(k)) { seen.add(k); keys.push({ company: r['보험회사명'], name, key: k }); }
+  }
+
+  const matchByKey = new Map();
+  const sheetRows = articles.map(a => {
+    const isLife = lifeSet.has(a.url);
+    const hits = isLife ? matchProducts(a, keys) : [];
+    for (const h of hits) {
+      if (!matchByKey.has(h.key)) matchByKey.set(h.key, a);
+    }
+    const f = a.features || [];
+    return {
+      게재일: a.articleDate || '',
+      업권: isLife ? '생명보험' : '기타(손해보험 등)',
+      회사명: String(a.title || '').split(/[,，]/)[0].trim(),
+      기사제목: a.title || '',
+      '상품명(기사)': a.productName || '',
+      주요특징1: f[0] || '',
+      주요특징2: f[1] || '',
+      주요특징3: f[2] || '',
+      '매칭 공시상품': hits.map(h => h.name).join(' / '),
+      기사URL: a.url || ''
+    };
+  });
+
+  const wsArt = XLSX.utils.json_to_sheet(sheetRows);
+  wsArt['!cols'] = [
+    { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 50 }, { wch: 34 },
+    { wch: 60 }, { wch: 60 }, { wch: 60 }, { wch: 40 }, { wch: 62 }
+  ];
+  const name = '보험신보 신상품 기사';
+  if (wb.SheetNames.includes(name)) {
+    delete wb.Sheets[name];
+    wb.SheetNames.splice(wb.SheetNames.indexOf(name), 1);
+  }
+  XLSX.utils.book_append_sheet(wb, wsArt, name);
+
+  // 통합본에 기사 열 추가 (기존 셀은 그대로 두고 오른쪽에 두 열만 씀)
+  if (ws && ws['!ref']) {
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    const headers = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = ws[XLSX.utils.encode_cell({ r: range.s.r, c })];
+      headers.push(cell ? String(cell.v) : '');
+    }
+    let cFeat = headers.indexOf('기사 주요특징');
+    let cUrl = headers.indexOf('관련 기사');
+    if (cFeat < 0) { cFeat = range.e.c + 1; }
+    if (cUrl < 0) { cUrl = Math.max(range.e.c, cFeat) + 1; }
+    ws[XLSX.utils.encode_cell({ r: 0, c: cFeat })] = { t: 's', v: '기사 주요특징' };
+    ws[XLSX.utils.encode_cell({ r: 0, c: cUrl })] = { t: 's', v: '관련 기사' };
+    rows.forEach((r, i) => {
+      const nameK = String(r['정리상품명'] || r['상품명'] || '').split('_')[0].trim();
+      const a = matchByKey.get(`${r['보험회사명']}|${nameK}`);
+      if (!a) return;
+      ws[XLSX.utils.encode_cell({ r: i + 1, c: cFeat })] = { t: 's', v: (a.features || []).map(x => '• ' + x).join('\n') };
+      ws[XLSX.utils.encode_cell({ r: i + 1, c: cUrl })] = { t: 's', v: a.url };
+    });
+    range.e.c = Math.max(range.e.c, cFeat, cUrl);
+    ws['!ref'] = XLSX.utils.encode_range(range);
+    if (ws['!cols']) { ws['!cols'][cFeat] = { wch: 70 }; ws['!cols'][cUrl] = { wch: 60 }; }
+  }
+
+  XLSX.writeFile(wb, EXCEL_FILE);
+  console.log(`엑셀에 보험신보 기사 정리: ${sheetRows.length}건, 공시상품 매칭 ${matchByKey.size}개`);
+  return true;
+}
+
+async function reuploadExcel() {
+  const url = process.env.UPLOAD_URL || '';
+  const secret = process.env.UPLOAD_SECRET || '';
+  if (!url || !secret) { console.log('Drive 재업로드 건너뜀: UPLOAD_URL/UPLOAD_SECRET 없음'); return; }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      secret, action: 'upload', folderType: 'merged',
+      fileName: path.basename(EXCEL_FILE),
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      base64: fs.readFileSync(EXCEL_FILE).toString('base64')
+    })
+  });
+  console.log(`Drive 재업로드(기사 시트 포함): HTTP ${res.status}`);
+}
+
+function pickRandomFive(articles) {
+  const a = [...articles];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, 5).sort((x, y) => String(y.articleDate).localeCompare(String(x.articleDate)));
+}
+
 function selectFiveArticles(
   articles
 ) {
@@ -3883,9 +4002,26 @@ async function main() {
       5건 선정
     */
 
+    // 기사별 상품명·주요특징 3줄 (규칙형)
+    for (const a of enriched) {
+      const f = extractFeatures(a.title, a.body);
+      a.productName = f.product;
+      a.features = f.bullets;
+    }
+
+    try {
+      const lifeSet = new Set(lifeArticles.map(a => a.url));
+      if (addArticleSheet(enriched, lifeSet)) {
+        await reuploadExcel();
+      }
+    } catch (sheetError) {
+      console.warn(`기사 엑셀 정리 실패(발송은 계속): ${sheetError.message}`);
+    }
+
+    // 뉴스레터 5선: 생명보험 신상품 기사 중 무작위 5건
     selected =
       lifeArticles.length
-        ? selectFiveArticles(
+        ? pickRandomFive(
             lifeArticles
           )
         : [];
