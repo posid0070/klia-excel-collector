@@ -2249,8 +2249,11 @@ async function main() {
 
   const mainRows =
     records.map(
-      x =>
-        x.row
+      x => ({
+        ...x.row,
+        // 보고서 표 생성기(HTML)에서 13개 상품유형 선택에 사용
+        상품유형: x.category
+      })
     );
 
 
@@ -2493,7 +2496,9 @@ async function main() {
     { wch: 58 },  // 지급사유
     { wch: 28 },  // 지급금액
     { wch: 14 },  // 판매일자
-    { wch: 40 }   // 특이사항
+    { wch: 40 },  // 특이사항
+    { wch: 10 },  // 구분
+    { wch: 14 }   // 상품유형
 
   ];
 
