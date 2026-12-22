@@ -23,6 +23,7 @@ function cleanBody(body) {
   b = b.replace(/^.*?\[보험신보[^\]]*기자\]\s*/, '');           // 머리 바이라인
   b = b.replace(/[가-힣]{2,4}\s?기자\s+\S+@\S+.*$/, '');       // 꼬리 기자명·메일
   b = b.replace(/ⓒ\S+/g, '');
+  b = b.replace(/◆\s*개발\s*배경\s*=.*?(?=◆|$)/g, ' ');       // 개발배경(통계·사회 배경) 단락
   return cleanText(b);
 }
 
@@ -70,6 +71,8 @@ function toReportStyle(s) {
     [/(\S+)한다$/, '$1'],
     [/(\S+)된다$/, '$1'],
     [/(\S+)해준다$/, '$1'],
+    [/돕는다$/, '지원'],
+    [/(\S+)도록 돕는다$/, '$1도록 지원'],
     [/준다$/, '지급'],
     [/늘어난다$/, '증가'],
     [/이어진다$/, '유지'],
@@ -87,6 +90,8 @@ function toReportStyle(s) {
 
 /* 너무 긴 문장은 첫 절만 */
 function shorten(s, max = 110) {
+  if (s.length <= max) return s;
+  s = s.replace(/\s*\([^)]{2,40}\)/g, '');
   if (s.length <= max) return s;
   const m = s.match(/^(.{20,}?\S+)(하며|하고|되며|으며|며)\s/);
   if (m && m[1].length <= max) return m[1].replace(/(\S+)$/, '$1');
@@ -111,37 +116,95 @@ function leadDefinition(sentences, productName) {
   return { text: '', product: productName || '' };
 }
 
-const KEY_ORDER = ['전환', '특징', '최초', '유일', '가입할 수', '가입이 가능', '체증', '보너스', '면제', '선택', '확대', '강화'];
+const KEY_ORDER = ['전환', '특징', '최초', '가입할 수', '가입이 가능', '가입 가능', '체증', '보너스', '납입면제', '면제', '선택',
+  '간편', '미지급', '일부지급', '확대', '강화'];
 
-function similar(a, b) {
+function similar(a, b, th = 0.4) {
   const wa = new Set(a.split(/\s+/)), wb = new Set(b.split(/\s+/));
   let n = 0; for (const w of wa) if (wb.has(w)) n++;
-  return n / Math.min(wa.size, wb.size) >= 0.4;
+  return n / Math.min(wa.size, wb.size) >= th;
+}
+
+/* 숫자 덩어리가 많은 세부 조건 문장인지 */
+function numberHeavy(s) {
+  return (s.match(/\d+(?:[.,]\d+)?\s*(?:%|세|년|만원|원|회|배|개|종)/g) || []).length >= 4;
+}
+
+/* 2) 보장내용 문장 고르기
+   '보장'(또는 지급·제공)이 들어가고, 문장 끝이
+   보장한다 / 지급한다 / 제공한다 / 것이 특징이다 / 수 있게·있도록 했다 / 수 있다 인 문장 중 점수 최고 */
+const COVER_END = /(보장한다|지급한다|제공한다|보장받을 수 있다|것이 특징이다|수 있게 했다|수 있도록 했다|수 있다)\.?$/;
+function pickCoverage(cands) {
+  let best = null, bestScore = -99;
+  cands.slice(0, 12).forEach((x, order) => {
+    const s = x.s;
+    if (!/보장|지급|제공/.test(s) || !COVER_END.test(s)) return;
+    let sc = 0;
+    if (/보장한다\.?$/.test(s)) sc += 4;
+    else if (/(지급|제공)한다\.?$/.test(s)) sc += 3;
+    else if (/것이 특징이다\.?$/.test(s)) sc += 2;
+    else sc += 1;
+    if (/^(이 상품은|이 특약은|주계약|이 보험은)/.test(s)) sc += 2;
+    if (/보장/.test(s)) sc += 1;
+    if (numberHeavy(s)) sc -= 3;
+    if (s.length > 140) sc -= 2;
+    if (/^(특약\s*\d+종|보험기간 중|계약일|가입 후)/.test(s)) sc -= 2;
+    sc -= order * 0.3;                       // 앞 문장 우선
+    if (sc > bestScore) { bestScore = sc; best = x; }
+  });
+  return best;
+}
+
+/* 3) 차별점: 키워드 순서대로, 이미 쓴 줄에 같은 키워드가 있으면 다음 키워드로 */
+function pickDifferentiator(cands, bullets) {
+  for (const k of KEY_ORDER) {
+    if (bullets.some(b => b.includes(k.replace(/할 수|이 가능/, '')))) continue;
+    const hit = cands.find(x =>
+      x.s.includes(k) &&
+      !numberHeavy(x.s) &&
+      x.s.length <= 160 &&
+      !/반면/.test(x.s) &&
+      !(bullets.length >= 2 && /보장(을|를)?\s*(제공|한다)|보장한다/.test(x.s)) &&
+      !bullets.some(b => similar(b, x.s, 0.3))
+    );
+    if (hit) return hit;
+  }
+  return null;
 }
 
 function extractFeatures(title, body) {
   const titleName = (cleanText(title).match(/[‘'"“]([^’'"”]+)[’'"”]/) || [])[1] || '';
   const all = splitSentences(cleanBody(body));
   const lead = leadDefinition(all, titleName);
-  const used = new Set();
   const bullets = [];
-  if (lead.text) bullets.push(lead.text);
+  const used = new Set();
 
   // 첫 문장(출시 발표)·'밝혔다' 문장·기존 방식 비교 문장 제외
-  const rest = all.map((s, i) => ({ s, i }))
-    .filter(x => x.i !== lead.idx && !DROP_RE.test(x.s) && !/밝혔다|^기존\s/.test(x.s));
+  const cands = all.map((s, i) => ({ s, i }))
+    .filter(x => x.i !== lead.idx && !DROP_RE.test(x.s) && !/밝혔다|^기존\s.*방식|반면|계획이다|계획$|^(현재|다만|한편)\s|정부는|^[가-힣A-Za-z]+(생명|라이프|손해보험)(은|는|이)\s/.test(x.s));
 
-  const cov = rest.find(x => /보장/.test(x.s) && !used.has(x.i));
+  // 1) 상품 정의 : 첫 문장 수식어, 없으면 "것이 특징이다" 문장
+  if (lead.text) {
+    bullets.push(lead.text);
+  } else {
+    const feat = cands.find(x => /것이 특징이다\.?$/.test(x.s) && !numberHeavy(x.s));
+    if (feat) { bullets.push(toReportStyle(feat.s)); used.add(feat.i); }
+  }
+
+  // 2) 보장내용
+  const cov = pickCoverage(cands.filter(x => !used.has(x.i) && !bullets.some(b => similar(b, x.s))));
   if (cov) { bullets.push(toReportStyle(cov.s)); used.add(cov.i); }
 
-  for (const k of KEY_ORDER) {
+  // 3) 차별점
+  const dif = pickDifferentiator(cands.filter(x => !used.has(x.i)), bullets);
+  if (dif) { bullets.push(toReportStyle(dif.s)); used.add(dif.i); }
+
+  // 모자라면 앞 문장부터 (숫자 많은 문장 제외)
+  for (const x of cands) {
     if (bullets.length >= 3) break;
-    const hit = rest.find(x => x.s.includes(k) && !used.has(x.i) && !bullets.some(b => similar(b, x.s)));
-    if (hit) { bullets.push(toReportStyle(hit.s)); used.add(hit.i); }
-  }
-  for (const x of rest) {           // 그래도 모자라면 앞 문장부터
-    if (bullets.length >= 3) break;
-    if (!used.has(x.i) && !bullets.some(b => similar(b, x.s))) { bullets.push(toReportStyle(x.s)); used.add(x.i); }
+    if (!used.has(x.i) && !numberHeavy(x.s) && !bullets.some(b => similar(b, x.s))) {
+      bullets.push(toReportStyle(x.s)); used.add(x.i);
+    }
   }
 
   return {

@@ -2060,6 +2060,11 @@ function addArticleSheet(articles, lifeSet) {
     };
   });
 
+  // 생명보험 기사 먼저, 같은 업권 안에서는 최신 게재일 순
+  sheetRows.sort((a, b) =>
+    (a.업권 === '생명보험' ? 0 : 1) - (b.업권 === '생명보험' ? 0 : 1) ||
+    String(b.게재일).localeCompare(String(a.게재일))
+  );
   const wsArt = XLSX.utils.json_to_sheet(sheetRows);
   wsArt['!cols'] = [
     { wch: 11 }, { wch: 14 }, { wch: 14 }, { wch: 50 }, { wch: 34 },
