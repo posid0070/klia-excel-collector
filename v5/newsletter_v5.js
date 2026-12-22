@@ -4007,6 +4007,7 @@ async function main() {
       const f = extractFeatures(a.title, a.body);
       a.productName = f.product;
       a.features = f.bullets;
+      console.log(`기사특징 | ${a.title} | ${a.productName} | ${JSON.stringify(a.features)}`);
     }
 
     try {
