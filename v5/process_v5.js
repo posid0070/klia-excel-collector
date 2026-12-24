@@ -1,6 +1,7 @@
 const XLSX = require('xlsx');
 const fs = require('fs');
 const path = require('path');
+const { loadRegistry, classify, updateRegistry } = require('./product_registry');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT, 'output');
@@ -1764,10 +1765,14 @@ function pickOneByProduct(
   }
 
 
-  const allProducts =
+  let allProducts =
     [
       ...grouped.values()
     ];
+
+  // 완전 신상품을 먼저 (그 유형에 신상품이 없을 때만 개선상품 사용)
+  const onlyNew = allProducts.filter(rows => rows[0] && rows[0].신상품구분 === '신상품');
+  if (onlyNew.length) allProducts = onlyNew;
 
 
   if (
@@ -2247,14 +2252,28 @@ async function main() {
      통합본 전체 행
   ======================================================= */
 
+  // 신상품 / 개선상품 구분 (상품 이력 기준, 이력은 아래에서 갱신)
+  const registry = loadRegistry();
   const mainRows =
     records.map(
-      x => ({
-        ...x.row,
-        // 보고서 표 생성기(HTML)에서 13개 상품유형 선택에 사용
-        상품유형: x.category
-      })
+      x => {
+        const c = classify(registry, x.row.보험회사명, x.row.상품명, TARGET_MONTH);
+        x.row.신상품구분 = c.type;   // 뉴스레터 상품 선정에도 사용
+        return {
+          ...x.row,
+          // 보고서 표 생성기(HTML)에서 13개 상품유형 선택에 사용
+          상품유형: x.category,
+          신상품구분: c.type,
+          구분근거: c.reason
+        };
+      }
     );
+  try {
+    const added = updateRegistry(registry, ALL_ROWS.map(x => x.row), new Date().toISOString().slice(0, 10));
+    console.log(`상품 이력 갱신: 새로 확인된 상품 ${added}개`);
+  } catch (e) {
+    console.warn(`상품 이력 갱신 실패: ${e.message}`);
+  }
 
 
   /* =======================================================
@@ -2498,7 +2517,9 @@ async function main() {
     { wch: 14 },  // 판매일자
     { wch: 40 },  // 특이사항
     { wch: 10 },  // 구분
-    { wch: 14 }   // 상품유형
+    { wch: 14 },  // 상품유형
+    { wch: 10 },  // 신상품구분
+    { wch: 34 }   // 구분근거
 
   ];
 
@@ -2613,6 +2634,12 @@ async function main() {
     totalRows:
       mainRows.length,
 
+    newProductCount:
+      new Set(mainRows.filter(r => r.신상품구분 === '신상품').map(uniqueProductKey)).size,
+
+    revisedProductCount:
+      new Set(mainRows.filter(r => r.신상품구분 !== '신상품').map(uniqueProductKey)).size,
+
     productCount:
       uniqueProducts.size,
 
@@ -2700,7 +2727,7 @@ async function main() {
 
 
   console.log(
-    `상품 수(회사+상품명 중복제거): ${uniqueProducts.size}`
+    `상품 수(회사+상품명 중복제거): ${uniqueProducts.size} (신상품 ${meta.newProductCount} / 개선·개정 ${meta.revisedProductCount})`
   );
 
 

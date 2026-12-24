@@ -3192,7 +3192,7 @@ body, table, td, p, div, span, a, b { font-family: Pretendard, "Pretendard Varia
 <!-- KPI -->
 <tr><td class="wrap" style="padding:18px 20px 6px 20px;">
   <table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation"><tr>
-    ${kpi('판매개시 상품', `${meta.productCount}<span style="font-size:12px;">건</span>`, C.red)}
+    ${kpi('판매개시 상품', `${meta.productCount}<span style="font-size:12px;">건</span>${meta.newProductCount !== undefined ? `<div style="font-size:11px;font-weight:600;color:#666;margin-top:2px;">신상품 ${meta.newProductCount} · 개선 ${meta.revisedProductCount}</div>` : ''}`, C.red)}
     ${kpi('급부 항목', `${meta.benefitCount}<span style="font-size:12px;">건</span>`, C.orange)}
     ${kpi('배타적 사용권 획득', `${exclusives.length}<span style="font-size:12px;">건</span>`, C.redDark)}
   </tr></table>
@@ -3477,7 +3477,7 @@ ${monthNumber}월 민영사 신상품 동향${REPORT_LABEL}
   line-height:1.85;
 ">
 
-${monthNumber}월 생명보험협회 판매일자 기준 <strong>상품 ${meta.productCount}건</strong>이 확인되었습니다.
+${monthNumber}월 생명보험협회 판매일자 기준 <strong>상품 ${meta.productCount}건</strong>이 확인되었습니다.${meta.newProductCount !== undefined ? ` 이 중 완전 신상품은 <strong>${meta.newProductCount}건</strong>, 기존 상품의 개선(개정)은 ${meta.revisedProductCount}건입니다. (판매일자가 개선 시행일로 바뀐 기존 상품은 이전 공시 이력·상품명 개정코드로 구분)` : ''}
 
 </p>
 
