@@ -9,6 +9,7 @@
       같은 회사·같은 상품명이 대상월 이전 판매일자로 있으면 → 개선
    2) 상품명 안 개정코드(예: (2601) = 26년 1월)가 대상월보다 이르면 → 개선(개정코드)
    3) 개정코드만 다른 같은 상품(예: (2605)→(2612))이 이력에 있으면 → 개정(버전 변경)
+   3-2) 1종·2종·간편심사형 등 형태만 다른 같은 상품군이 이력에 있으면 → 개선
    4) 그 외 → 신상품
 
    매 실행마다 13개 공시 파일 전체 상품을 이력에 더해(가장 이른 판매일자 유지)
@@ -26,12 +27,19 @@ function norm(v) {
 }
 const CODE_RE = /\((2\d)(0[1-9]|1[0-2])\)/;
 function baseName(name) { return norm(String(name).replace(new RegExp(CODE_RE.source, 'g'), '')); }
+// 상품군: 괄호 안 구분(1종·간편심사형·해약환급금…·개정코드)과 '무배당'을 뺀 이름
+function familyName(name) {
+  let t = String(name);
+  for (let i = 0; i < 3; i++) t = t.replace(/\([^()]*\)/g, '');
+  return norm(t.replace(/\[[^\]]*\]/g, '').replace(/무배당|\(무\)/g, ''));
+}
+const fkey = (co, nm) => `${norm(co)}|${familyName(nm)}`;
 const key = (co, nm) => `${norm(co)}|${norm(nm)}`;
 const bkey = (co, nm) => `${norm(co)}|${baseName(nm)}`;
 
 function loadRegistry() {
   try { return JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf8')); }
-  catch { return { products: {}, bases: {} }; }
+  catch { return { products: {}, bases: {}, families: {} }; }
 }
 
 function classify(reg, company, name, targetMonth) {
@@ -49,7 +57,11 @@ function classify(reg, company, name, targetMonth) {
   if (b && b < monthStart) {
     return { type: '개정', reason: `같은 상품의 이전 버전 판매일자 ${b}` };
   }
-  return { type: '신상품', reason: d || b ? '' : '이전 공시 이력 없음' };
+  const f = (reg.families || {})[fkey(company, name)];
+  if (f && f < monthStart) {
+    return { type: '개선', reason: `같은 상품군(1종·2종 등 다른 형태)의 이전 공시 판매일자 ${f}` };
+  }
+  return { type: '신상품', reason: '이전 공시 이력 없음' };
 }
 
 function updateRegistry(reg, rows, today) {
@@ -61,6 +73,9 @@ function updateRegistry(reg, rows, today) {
     if (!reg.products[k]) added++;
     if (!reg.products[k] || d < reg.products[k]) reg.products[k] = d;
     if (!reg.bases[b] || d < reg.bases[b]) reg.bases[b] = d;
+    reg.families = reg.families || {};
+    const f = fkey(co, nm);
+    if (!reg.families[f] || d < reg.families[f]) reg.families[f] = d;
   }
   reg.updated = today;
   fs.mkdirSync(path.dirname(REGISTRY_FILE), { recursive: true });
@@ -68,4 +83,4 @@ function updateRegistry(reg, rows, today) {
   return added;
 }
 
-module.exports = { loadRegistry, classify, updateRegistry, REGISTRY_FILE };
+module.exports = { loadRegistry, classify, updateRegistry, familyName, REGISTRY_FILE };
